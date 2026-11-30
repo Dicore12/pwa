@@ -63,6 +63,8 @@
   .sechead:active { background: var(--soft); }
   .chips { display: flex; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
   .chip { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px; padding: 6px 14px; font-size: 13px; }
+  .bd.new { background: #e0f2fe; color: #075985; }
+  .bd.reg { background: #f1f5f9; color: #475569; }
   .chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 700; }
   .bd { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--muted); }
   .bd.due { background: #fdecea; color: #b3261e; }
@@ -89,6 +91,7 @@
   .dl .btn { flex: 1; }
   .dl-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-right: auto; }
   .bar-row { margin-bottom: 12px; }
+  .bar-row .no { color: var(--muted); font-weight: 700; display: inline-block; min-width: 1.6em; }
   .bar-row .top { display: flex; justify-content: space-between; gap: 8px; }
   .bar { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; margin: 4px 0; }
   .bar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
@@ -216,7 +219,7 @@
   function newStock() { return { data: null, at: 0, loading: false, error: '', offline: false, view: 'cek', openW: {} }; }
   function newEst() { return { data: null, at: 0, loading: false, error: '', offline: false, filter: 'open', sub: 'prod', s: newSEst() }; }
   var state = { stock: newStock(), est: newEst(), tab: 'sales', month: ym(new Date()), data: null, sig: '', error: null, busy: false,
-                offlineAt: 0, loadedAt: 0, pending: null, onPending: null, openProducts: false };
+                offlineAt: 0, loadedAt: 0, pending: null, onPending: null, openProducts: false, kind: 'all' };
   var installEvt = null;
   var seq = 0;          // setiap pemuatan baru membuat balasan pemuatan lama diabaikan
   var inflight = 0;
@@ -530,18 +533,57 @@
       '<div class="lbl">' + s.transactions + ' transaksi · ' + s.qty + ' item terjual</div></div>';
   }
 
+  /* ---- jenis penjualan: 'baru' (produk baru) / 'biasa' (orderan sales biasa); filter 'all' | 'baru' | 'biasa' ---- */
+  var KIND_LABEL = { baru: 'Produk Baru', biasa: 'Reguler' };
+  function nkind(n) { return n.kind === 'baru' ? 'baru' : 'biasa'; }
+  function vnotas() {
+    var k = state.kind;
+    return state.data.notas.filter(function (n) { return k === 'all' || nkind(n) === k; });
+  }
+  /** Ringkasan, per produk, per outlet dihitung ulang dari nota yang lolos filter jenis. */
+  function vdata() {
+    var d = state.data;
+    if (state.kind === 'all') return { notas: d.notas, summary: d.summary, byProduct: d.byProduct, byOutlet: d.byOutlet };
+    var notas = vnotas();
+    var sm = { total: 0, transactions: notas.length, qty: 0, subtotal: 0, discount: 0, tax: 0,
+      invoice: { done: { count: 0, qty: 0, total: 0 }, pending: { count: 0, qty: 0, total: 0 } } };
+    var bp = Object.create(null), bo = Object.create(null);
+    function add(m, key, q, t) { var g = m[key] || (m[key] = { label: key, qty: 0, total: 0 }); g.qty += q; g.total += t; }
+    notas.forEach(function (n) {
+      sm.total += n.total; sm.qty += n.qty; sm.subtotal += n.sub; sm.discount += n.discAmt; sm.tax += n.taxAmt;
+      var b = sm.invoice[n.invoiced ? 'done' : 'pending']; b.count++; b.qty += n.qty; b.total += n.total;
+      add(bo, n.outlet, n.qty, n.total);
+      n.items.forEach(function (l) { add(bp, l.product, l.qty, l.total); });
+    });
+    function arr(m) { return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.total - a.total; }); }
+    return { notas: notas, summary: sm, byProduct: arr(bp), byOutlet: arr(bo) };
+  }
+  function kindChips() {
+    var c = { all: state.data.notas.length, baru: 0, biasa: 0 };
+    state.data.notas.forEach(function (n) { c[nkind(n)]++; });
+    function chip(k, label) {
+      return '<button type="button" class="chip" data-act="kind-filter" data-k="' + k + '" aria-pressed="' + (state.kind === k) + '">' + label + ' (' + c[k] + ')</button>';
+    }
+    return '<div class="chips" role="group" aria-label="Jenis penjualan">' + chip('all', 'Semua') + chip('baru', 'Produk Baru') + chip('biasa', 'Reguler') + '</div>';
+  }
+  function kindBadge(n) {
+    return '<span class="bd ' + (nkind(n) === 'baru' ? 'new' : 'reg') + '">' + KIND_LABEL[nkind(n)] + '</span> ';
+  }
+
   function viewSales() {
     var d = state.data;
-    var h = summaryCard(d.summary);
+    var v = vdata();
+    var h = kindChips() + summaryCard(v.summary);
     if (!d.products.length || !d.outlets.length) {
       h += '<div class="hint">Tambahkan produk dan outlet dulu di tab Produk dan Outlet.</div>';
     }
-    if (!d.notas.length) {
-      return h + '<div class="empty">Belum ada penjualan di bulan ini.<br>Tekan + untuk menambah.</div>';
+    if (!v.notas.length) {
+      return h + '<div class="empty">' + (d.notas.length ? 'Tidak ada penjualan jenis ini di bulan ini.' : 'Belum ada penjualan di bulan ini.<br>Tekan + untuk menambah.') + '</div>';
     }
-    return h + d.notas.map(function (n) {
+    return h + v.notas.map(function (n) {
       return '<div class="card item top" data-act="edit-nota" data-id="' + esc(n.nota) + '">' +
         '<div class="grow"><div class="t">' + esc(n.outlet) + '</div>' +
+        '<div class="s">' + kindBadge(n) + '</div>' +
         '<div class="s">' + esc(fmtDate(n.date)) + ' · ' + n.items.length + ' produk</div>' +
         '<ul class="lines">' + n.items.map(function (l) {
           return '<li><span>' + esc(l.product) + lineTag(l) + '</span><span>' + l.qty + ' × ' + rp(l.price) + '</span></li>';
@@ -580,11 +622,11 @@
   function bars(rows, tapAct) {
     if (!rows.length) return '<div class="empty" style="padding:12px">Belum ada data.</div>';
     var max = Math.max.apply(null, rows.map(function (r) { return r.total; })) || 1;
-    return rows.map(function (r) {
+    return rows.map(function (r, i) {
       var pct = Math.max(2, Math.round(r.total / max * 100));
       return '<div class="bar-row' + (tapAct ? ' tap' : '') + '"' +
         (tapAct ? ' data-act="' + tapAct + '" data-name="' + esc(r.label) + '" role="button" tabindex="0"' : '') + '>' +
-        '<div class="top"><span>' + esc(r.label) + (tapAct ? '<span class="chev"> ›</span>' : '') + '</span><b>' + rp(r.total) + '</b></div>' +
+        '<div class="top"><span><span class="no">' + (i + 1) + '.</span> ' + esc(r.label) + (tapAct ? '<span class="chev"> ›</span>' : '') + '</span><b>' + rp(r.total) + '</b></div>' +
         '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
         '<div class="s">' + r.qty + ' item</div></div>';
     }).join('');
@@ -1004,7 +1046,7 @@
   function openInvoiceDetail(k) {
     var d = state.data;
     var done = k === 'done';
-    var list = d.notas.filter(function (n) { return !!n.invoiced === done; });
+    var list = vnotas().filter(function (n) { return !!n.invoiced === done; });
     var by = Object.create(null), prods = [];
     list.forEach(function (n) {
       n.items.forEach(function (l) {
@@ -1021,23 +1063,35 @@
         return '<div class="card"><div class="top"><div><div class="t">' + esc(n.outlet) + '</div><div class="s">' + esc(fmtDate(n.date)) + ' · ' +
           n.items.map(function (l) { return esc(l.product) + ' ' + l.qty; }).join(', ') + '</div></div><b>' + rp(n.total) + '</b></div></div>';
       }).join('');
-    openInfo((done ? 'Sudah invoice' : 'Belum invoice') + ' · ' + monthLabel(state.month), body);
+    openInfo((done ? 'Sudah invoice' : 'Belum invoice') + ' · ' + (state.kind === 'all' ? '' : KIND_LABEL[state.kind] + ' · ') + monthLabel(state.month), body);
   }
 
+  /** Dua baris total per jenis (hanya saat filter Semua); ketuk untuk memfilter. */
+  function kindCard() {
+    if (state.kind !== 'all') return '';
+    var k = (state.data.summary || {}).kind;
+    if (!k) return '';
+    function row(key) {
+      var b = k[key];
+      return '<button type="button" class="invbtn" data-act="kind-filter" data-k="' + key + '"><span class="bd ' + (key === 'baru' ? 'new' : 'reg') + '">' + KIND_LABEL[key] + '</span>' +
+        '<span class="grow"><b>' + rp(b.total) + '</b><small>' + b.count + ' penjualan · ' + b.qty + ' item</small></span><span class="chev">▸</span></button>';
+    }
+    return '<div class="card"><div class="t">Jenis penjualan</div>' + row('baru') + row('biasa') + '</div>';
+  }
   function viewRecap() {
-    var d = state.data;
+    var d = vdata();
     var dl = d.notas.length
       ? '<div class="card dl"><div class="t">Unduh rekap per outlet</div>' +
         '<div class="s">' + esc(monthLabel(state.month)) + ' · tiap outlet satu tabel (satu sheet di Excel, satu halaman di PDF)</div>' +
         '<div class="row"><button type="button" class="btn" data-act="dl-xlsx">Excel (.xlsx)</button>' +
         '<button type="button" class="btn" data-act="dl-pdf">PDF</button></div></div>'
       : '';
-    return summaryCard(d.summary) + invoiceCard(d.summary) + dl +
+    return kindChips() + kindCard() + summaryCard(d.summary) + invoiceCard(d.summary) + dl +
       '<button type="button" class="sechead" data-act="toggle-products" aria-expanded="' + state.openProducts + '">' +
-      '<span>Per Produk<small>' + (state.openProducts ? 'Ketuk untuk menutup' : d.byProduct.length + ' produk · ketuk untuk melihat') + '</small></span>' +
+      '<span>Per Produk (' + d.byProduct.length + ')<small>' + (state.openProducts ? 'Ketuk untuk menutup' : d.byProduct.length + ' produk · ketuk untuk melihat') + '</small></span>' +
       '<span class="chev">' + (state.openProducts ? '▾' : '▸') + '</span></button>' +
       (state.openProducts ? bars(d.byProduct) : '') +
-      '<h3>Per Outlet</h3>' + bars(d.byOutlet, 'outlet-detail');
+      '<h3>Per Outlet (' + d.byOutlet.length + ' outlet)</h3>' + bars(d.byOutlet, 'outlet-detail');
   }
 
   /* ------------------------------------------------------------ cek stok per outlet */
@@ -1490,6 +1544,7 @@
     var known = {}; // produk di transaksi lama tetap boleh dipertahankan walau sudah dihapus dari master
     if (editing) editing.items.forEach(function (l) { known[l.product] = true; });
     var baseline = editing ? JSON.stringify(editing) : '';
+    var kindNow = editing ? nkind(editing) : (state.kind === 'baru' ? 'baru' : 'biasa');
 
     function lineHtml(l) {
       return '<div class="line">' +
@@ -1513,6 +1568,9 @@
       '<div class="row"><label>Disc % semua<input id="alld" inputmode="decimal" autocomplete="off" placeholder="0"></label>' +
       '<label>Pajak % semua<input id="allt" inputmode="decimal" autocomplete="off" placeholder="0"></label></div></div>' +
       '<label>Catatan (opsional)<input name="note" value="' + esc(s.note) + '"></label>' +
+      '<div class="sec">Jenis penjualan</div><div class="chips">' +
+      '<label class="chip"><input type="radio" name="kind" value="biasa"' + (kindNow === 'baru' ? '' : ' checked') + ' style="display:none"> Reguler</label>' +
+      '<label class="chip"><input type="radio" name="kind" value="baru"' + (kindNow === 'baru' ? ' checked' : '') + ' style="display:none"> Produk Baru</label></div>' +
       '<label class="chk"><input type="checkbox" name="invoiced"' + (s.invoiced ? ' checked' : '') + '> Sudah invoice (terfakturkan)</label>' +
       '<div class="tbox">' +
       '<div class="trow"><span>Subtotal</span><b id="tsub">Rp 0</b></div>' +
@@ -1559,9 +1617,11 @@
         items.push({ product: product, qty: qty, price: price, disc: disc, tax: tax });
       }
       if (!items.length) return 'Isi minimal satu produk.';
+      if (f.elements.kind.value === 'baru' && (state.data.api || 0) < 11) return 'Jenis Produk Baru butuh Code.gs terbaru (API 11). Tempel Code.gs baru lalu Deploy > New version.';
       return call('saveNota', {
         nota: editing ? editing.nota : '', owner: owner(), date: v.date, outlet: outlet, note: v.note, items: items,
-        invoiced: f.elements.invoiced.checked
+        invoiced: f.elements.invoiced.checked,
+        kind: f.elements.kind.value === 'baru' ? 'baru' : 'biasa'
       }).then(function () { state.month = v.date.slice(0, 7); });
     });
 
@@ -1716,7 +1776,7 @@
 
   // Produk yang diorder satu outlet pada bulan yang sedang dilihat, dihitung dari data nota yang sudah dimuat.
   function outletDetail(name) {
-    var orders = state.data.notas.filter(function (n) { return n.outlet === name; });
+    var orders = vnotas().filter(function (n) { return n.outlet === name; });
     if (!orders.length) return;
     var map = Object.create(null);
     var prods = [];
@@ -1782,26 +1842,28 @@
 
   /** Data tabel untuk file: satu entri per outlet (atau hanya satu outlet), baris produk urut tanggal. */
   function buildExportModel(only) {
-    var d = state.data;
+    var d = { notas: vnotas() };
     var byOutlet = Object.create(null);
     var order = [];
     d.notas.slice().reverse().forEach(function (n) {       // lama -> baru
       if (only && n.outlet !== only) return;
       var o = byOutlet[n.outlet];
-      if (!o) { o = byOutlet[n.outlet] = { name: n.outlet, transactions: 0, qty: 0, sub: 0, disc: 0, tax: 0, total: 0, rows: [] }; order.push(o); }
+      if (!o) { o = byOutlet[n.outlet] = { name: n.outlet, transactions: 0, qty: 0, sub: 0, disc: 0, tax: 0, total: 0, invDone: 0, invPending: 0, rows: [] }; order.push(o); }
       o.transactions++;
       n.items.forEach(function (l) {
         var c = calc(l.qty, l.price, l.disc || 0, l.tax || 0);
         o.rows.push({ date: n.date, dateLabel: fmtDate(n.date), product: l.product, qty: l.qty, price: l.price,
-          disc: l.disc || 0, tax: l.tax || 0, sub: c.sub, discAmt: c.discAmt, taxAmt: c.taxAmt, total: c.total, note: n.note || '' });
+          disc: l.disc || 0, tax: l.tax || 0, sub: c.sub, discAmt: c.discAmt, taxAmt: c.taxAmt, total: c.total, note: n.note || '',
+          invoice: n.invoiced ? 'Sudah invoice' : 'Belum invoice', kind: KIND_LABEL[nkind(n)] });
+        o[n.invoiced ? 'invDone' : 'invPending'] += c.total;
         o.qty += l.qty; o.sub += c.sub; o.disc += c.discAmt; o.tax += c.taxAmt; o.total += c.total;
       });
     });
     order.sort(function (a, b) { return b.total - a.total || (a.name < b.name ? -1 : 1); });
-    var g = { transactions: 0, qty: 0, sub: 0, disc: 0, tax: 0, total: 0 };
+    var g = { transactions: 0, qty: 0, sub: 0, disc: 0, tax: 0, total: 0, invDone: 0, invPending: 0 };
     order.forEach(function (o) { Object.keys(g).forEach(function (k) { g[k] += o[k]; }); });
     return {
-      monthLabel: monthLabel(state.month), owner: owner(),
+      monthLabel: monthLabel(state.month), owner: owner(), kindLabel: state.kind === 'all' ? '' : KIND_LABEL[state.kind],
       printedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
       outlets: order, grand: g
     };
@@ -1860,7 +1922,7 @@
     if (!model.outlets.length) { toast('Belum ada penjualan di bulan ini.'); return Promise.resolve(); }
     exporting = true;
     toast(kind === 'pdf' ? 'Menyiapkan PDF…' : 'Menyiapkan Excel…');
-    var name = 'Rekap-' + (only ? safeName(only) : 'Outlet') + '-' + state.month + (kind === 'pdf' ? '.pdf' : '.xlsx');
+    var name = 'Rekap-' + (state.kind === 'all' ? '' : KIND_LABEL[state.kind].replace(' ', '') + '-') + (only ? safeName(only) : 'Outlet') + '-' + state.month + (kind === 'pdf' ? '.pdf' : '.xlsx');
     return loadExport(kind).then(function () {
       return kind === 'pdf' ? window.RSExport.pdf(model) : window.RSExport.xlsx(model);
     }).then(function (blob) {
@@ -1974,6 +2036,7 @@
     }
     else if (act === 'st-retry') { loadStock(true); }
     else if (act === 'est-retry') { refreshEst(true); }
+    else if (act === 'kind-filter') { var kk = el.getAttribute('data-k'); state.kind = (kk === 'baru' || kk === 'biasa') ? kk : 'all'; render(); }
     else if (act === 'est-sub') { state.est.sub = el.getAttribute('data-s') === 'sales' ? 'sales' : 'prod'; render(); ensureEstimates(); }
     else if (act === 'sest-filter') { state.est.s.filter = el.getAttribute('data-f') === 'done' ? 'done' : 'open'; render(); }
     else if (act === 'sest-edit') { var sx = findSEst(id); if (sx) sestForm(sx); }

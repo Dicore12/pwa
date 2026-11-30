@@ -1,6 +1,6 @@
 // Service worker Rekap Sales.
 // Naikkan CACHE_VERSION setiap kali file aplikasi diubah supaya HP mengambil versi baru.
-var CACHE_VERSION = 'v17';
+var CACHE_VERSION = 'v21';
 var CACHE = 'rekap-sales-' + CACHE_VERSION;
 var SHELL = [
   './',

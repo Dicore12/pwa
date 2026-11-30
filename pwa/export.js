@@ -141,12 +141,12 @@
     return name;
   }
 
-  var OUTLET_HEAD = ['Tanggal', 'Produk', 'Qty', 'Harga', 'Disc %', 'Pajak %', 'Subtotal', 'Diskon (Rp)', 'Pajak (Rp)', 'Total', 'Catatan'];
+  var OUTLET_HEAD = ['Tanggal', 'Produk', 'Qty', 'Harga', 'Disc %', 'Pajak %', 'Subtotal', 'Diskon (Rp)', 'Pajak (Rp)', 'Total', 'Status invoice', 'Catatan'];
 
   function outletSheet(model, o) {
     var rows = [];
     rows[0] = [cs('A1', 'Rekap Penjualan - ' + o.name, S.title)];
-    rows[1] = [cs('A2', 'Bulan: ' + model.monthLabel + (model.owner ? '   |   Sales: ' + model.owner : ''), S.muted)];
+    rows[1] = [cs('A2', 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : ''), S.muted)];
     rows[2] = [cs('A3', 'Dibuat: ' + model.printedAt + '   |   Nominal dalam Rupiah', S.muted)];
     rows[4] = OUTLET_HEAD.map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
     var r = 6;
@@ -156,7 +156,7 @@
         cn('A' + n, serial(x.date), S.date), cs('B' + n, x.product, S.text), cn('C' + n, x.qty, S.int),
         cn('D' + n, x.price, S.int), cn('E' + n, x.disc, S.gen), cn('F' + n, x.tax, S.gen),
         cn('G' + n, x.sub, S.int), cn('H' + n, x.discAmt, S.int), cn('I' + n, x.taxAmt, S.int),
-        cn('J' + n, x.total, S.int), cs('K' + n, x.note || '', S.text)
+        cn('J' + n, x.total, S.int), cs('K' + n, x.invoice || '', S.text), cs('L' + n, x.note || '', S.text)
       ];
       r++;
     });
@@ -165,30 +165,31 @@
     rows[r - 1] = [
       cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank), sum('C', o.qty), cb('D' + t, S.totBlank),
       cb('E' + t, S.totBlank), cb('F' + t, S.totBlank), sum('G', o.sub), sum('H', o.disc), sum('I', o.tax),
-      sum('J', o.total), cb('K' + t, S.totBlank)
+      sum('J', o.total), cb('K' + t, S.totBlank), cb('L' + t, S.totBlank)
     ];
-    return sheetXml(rows, [13, 34, 8, 13, 9, 9, 15, 14, 14, 15, 28], 5);
+    return sheetXml(rows, [13, 34, 8, 13, 9, 9, 15, 14, 14, 15, 15, 28], 5);
   }
 
   function summarySheet(model) {
     var rows = [];
     rows[0] = [cs('A1', 'Rekap Penjualan per Outlet', S.title)];
-    rows[1] = [cs('A2', 'Bulan: ' + model.monthLabel + (model.owner ? '   |   Sales: ' + model.owner : ''), S.muted)];
+    rows[1] = [cs('A2', 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : ''), S.muted)];
     rows[2] = [cs('A3', 'Dibuat: ' + model.printedAt + '   |   Nominal dalam Rupiah. Tiap outlet punya sheet sendiri.', S.muted)];
-    var head = ['No', 'Outlet', 'Transaksi', 'Item', 'Subtotal', 'Diskon (Rp)', 'Pajak (Rp)', 'Total'];
+    var head = ['No', 'Outlet', 'Transaksi', 'Item', 'Subtotal', 'Diskon (Rp)', 'Pajak (Rp)', 'Total', 'Sudah invoice (Rp)', 'Belum invoice (Rp)'];
     rows[4] = head.map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
     var r = 6;
     model.outlets.forEach(function (o, i) {
       var n = String(r);
       rows[r - 1] = [cn('A' + n, i + 1, S.int), cs('B' + n, o.name, S.text), cn('C' + n, o.transactions, S.int), cn('D' + n, o.qty, S.int),
-        cn('E' + n, o.sub, S.int), cn('F' + n, o.disc, S.int), cn('G' + n, o.tax, S.int), cn('H' + n, o.total, S.int)];
+        cn('E' + n, o.sub, S.int), cn('F' + n, o.disc, S.int), cn('G' + n, o.tax, S.int), cn('H' + n, o.total, S.int),
+        cn('I' + n, o.invDone || 0, S.int), cn('J' + n, o.invPending || 0, S.int)];
       r++;
     });
     var first = 6, last = r - 1, t = String(r), g = model.grand;
     function sum(col, v) { return cf(col + t, 'SUM(' + col + first + ':' + col + last + ')', v, S.totInt); }
     rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank), sum('C', g.transactions), sum('D', g.qty),
-      sum('E', g.sub), sum('F', g.disc), sum('G', g.tax), sum('H', g.total)];
-    return sheetXml(rows, [6, 36, 11, 9, 15, 14, 14, 16], 5);
+      sum('E', g.sub), sum('F', g.disc), sum('G', g.tax), sum('H', g.total), sum('I', g.invDone || 0), sum('J', g.invPending || 0)];
+    return sheetXml(rows, [6, 36, 11, 9, 15, 14, 14, 16, 18, 18], 5);
   }
 
   function book(sheets) {
@@ -334,7 +335,7 @@
     var W = doc.internal.pageSize.getWidth();
     var M = 14;
     var BLUE = [26, 115, 232], LIGHT = [232, 240, 254];
-    var meta = 'Bulan: ' + model.monthLabel + (model.owner ? '   |   Sales: ' + model.owner : '');
+    var meta = 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : '');
 
     function heading(title, sub1, sub2) {
       doc.setTextColor(20);
@@ -363,30 +364,30 @@
     var g = model.grand;
     doc.autoTable(opts({
       startY: y,
-      head: [['No', 'Outlet', 'Transaksi', 'Item', 'Subtotal', 'Diskon', 'Pajak', 'Total']],
+      head: [['No', 'Outlet', 'Transaksi', 'Item', 'Subtotal', 'Diskon', 'Pajak', 'Total', 'Sudah invoice', 'Belum invoice']],
       body: model.outlets.map(function (o, i) {
-        return [String(i + 1), o.name, fmt(o.transactions), fmt(o.qty), fmt(o.sub), fmt(o.disc), fmt(o.tax), fmt(o.total)];
+        return [String(i + 1), o.name, fmt(o.transactions), fmt(o.qty), fmt(o.sub), fmt(o.disc), fmt(o.tax), fmt(o.total), fmt(o.invDone || 0), fmt(o.invPending || 0)];
       }),
-      foot: [['', 'Total semua outlet', R(fmt(g.transactions)), R(fmt(g.qty)), R(fmt(g.sub)), R(fmt(g.disc)), R(fmt(g.tax)), R(fmt(g.total))]],
+      foot: [['', 'Total semua outlet', R(fmt(g.transactions)), R(fmt(g.qty)), R(fmt(g.sub)), R(fmt(g.disc)), R(fmt(g.tax)), R(fmt(g.total)), R(fmt(g.invDone || 0)), R(fmt(g.invPending || 0))]],
       columnStyles: { 0: { halign: 'center', cellWidth: 12 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' },
-        5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right', fontStyle: 'bold' } }
+        5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right', fontStyle: 'bold' }, 8: { halign: 'right' }, 9: { halign: 'right' } }
     }));
 
     // satu tabel per outlet, tiap outlet mulai di halaman baru
     model.outlets.forEach(function (o) {
       doc.addPage();
-      var sy = heading(o.name, meta, o.transactions + ' transaksi   |   ' + fmt(o.qty) + ' item   |   Total ' + fmt(o.total));
+      var sy = heading(o.name, meta, o.transactions + ' transaksi   |   ' + fmt(o.qty) + ' item   |   Total ' + fmt(o.total) + '   |   Sudah invoice ' + fmt(o.invDone || 0) + '   |   Belum invoice ' + fmt(o.invPending || 0));
       doc.autoTable(opts({
         startY: sy,
-        head: [['Tanggal', 'Produk', 'Qty', 'Harga', 'Disc %', 'Pajak %', 'Subtotal', 'Diskon', 'Pajak', 'Total']],
+        head: [['Tanggal', 'Produk', 'Qty', 'Harga', 'Disc %', 'Pajak %', 'Subtotal', 'Diskon', 'Pajak', 'Total', 'Invoice']],
         body: o.rows.map(function (x) {
           return [x.dateLabel, x.product + (x.note ? '\n(' + x.note + ')' : ''), fmt(x.qty), fmt(x.price), pctText(x.disc), pctText(x.tax),
-            fmt(x.sub), fmt(x.discAmt), fmt(x.taxAmt), fmt(x.total)];
+            fmt(x.sub), fmt(x.discAmt), fmt(x.taxAmt), fmt(x.total), x.invoice || ''];
         }),
-        foot: [['Total', '', R(fmt(o.qty)), '', '', '', R(fmt(o.sub)), R(fmt(o.disc)), R(fmt(o.tax)), R(fmt(o.total))]],
+        foot: [['Total', '', R(fmt(o.qty)), '', '', '', R(fmt(o.sub)), R(fmt(o.disc)), R(fmt(o.tax)), R(fmt(o.total)), '']],
         columnStyles: { 0: { cellWidth: 24 }, 2: { halign: 'right', cellWidth: 14 }, 3: { halign: 'right', cellWidth: 24 },
           4: { halign: 'right', cellWidth: 16 }, 5: { halign: 'right', cellWidth: 16 }, 6: { halign: 'right', cellWidth: 28 },
-          7: { halign: 'right', cellWidth: 26 }, 8: { halign: 'right', cellWidth: 26 }, 9: { halign: 'right', cellWidth: 30, fontStyle: 'bold' } }
+          7: { halign: 'right', cellWidth: 24 }, 8: { halign: 'right', cellWidth: 24 }, 9: { halign: 'right', cellWidth: 28, fontStyle: 'bold' }, 10: { cellWidth: 24 } }
       }));
     });
 
