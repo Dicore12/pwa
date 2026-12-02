@@ -80,7 +80,7 @@
   .gblock { border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
   .wout { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
   .wout .side { display: flex; align-items: center; gap: 6px; }
-  .estacts { display: flex; gap: 8px; margin-top: 10px; }
+  .estacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .btn.sm { padding: 7px 12px; font-size: 13px; }
   @media (prefers-color-scheme: dark) { .bd.due { background: #3d1a17; color: #ffb4ab; } .bd.soon { background: #3a2c10; color: #ffd591; } .bd.ok { background: #13301c; color: #8ee6a4; } }
   .card.est { cursor: pointer; }
@@ -96,6 +96,20 @@
   .bar { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; margin: 4px 0; }
   .bar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
 
+  .brand { display: flex; align-items: center; gap: 2px; }
+  .brand h1 { margin: 0 0 4px; }
+  .menubtn { position: relative; font-size: 22px; }
+  .menubtn .dot { position: absolute; top: 6px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
+  .drawer { position: fixed; inset: 0; z-index: 20; display: flex; }
+  .drawer[hidden] { display: none; }
+  .dscrim { position: absolute; inset: 0; background: rgba(0,0,0,.4); }
+  .dpanel { position: relative; width: min(78vw, 280px); height: 100%; background: var(--card); box-shadow: 2px 0 16px rgba(0,0,0,.25);
+            padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px 12px; animation: dslide .18s ease-out; }
+  @keyframes dslide { from { transform: translateX(-100%); } to { transform: none; } }
+  .dhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .ditem { display: flex; align-items: center; gap: 12px; width: 100%; background: none; border: 0; border-radius: 10px; padding: 14px 12px; font-size: 16px; color: inherit; text-align: left; }
+  .ditem span { font-size: 22px; }
+  .ditem[aria-current="page"] { background: var(--chip, rgba(26,115,232,.12)); color: var(--primary); font-weight: 700; }
   nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--card);
     border-top: 1px solid var(--border); display: flex; justify-content: center;
     padding-bottom: env(safe-area-inset-bottom); }
@@ -190,6 +204,7 @@
 </div>
 <button class="fab" id="fab" aria-label="Tambah">+</button>
 <nav><div class="in" id="nav"></div></nav>
+<div class="drawer" id="drawer" hidden></div>
 <div id="modal-root"></div>
 <div id="toast" role="status"></div>
 
@@ -201,11 +216,14 @@
                 'September', 'Oktober', 'November', 'Desember'];
   var TABS = [
     { id: 'sales', label: 'Penjualan', icon: '🧾' },
-    { id: 'products', label: 'Produk', icon: '📦' },
-    { id: 'outlets', label: 'Outlet', icon: '🏪' },
     { id: 'recap', label: 'Rekap', icon: '📊' },
     { id: 'est', label: 'Estimasi', icon: '🔮' },
     { id: 'stock', label: 'Stok', icon: '🏬' }
+  ];
+  // Tab Produk dan Outlet ada di navigation bar samping (tombol ☰ di kiri atas), bukan di bilah bawah.
+  var MENU = [
+    { id: 'products', label: 'Produk', icon: '📦' },
+    { id: 'outlets', label: 'Outlet', icon: '🏪' }
   ];
   // Sinkronisasi otomatis: cek perubahan dari perangkat lain tiap beberapa detik selama aplikasi terlihat.
   // Versi API Code.gs yang dibutuhkan aplikasi ini (lihat API_VERSION di Code.gs).
@@ -476,7 +494,8 @@
   function renderTop() {
     var showMonth = state.tab === 'sales' || state.tab === 'recap';
     $('top').innerHTML =
-      '<div class="toprow"><h1>Rekap Sales</h1><div class="acts">' +
+      '<div class="toprow"><div class="brand"><button class="icon menubtn" data-act="menu" aria-label="Menu navigasi" aria-haspopup="true" aria-expanded="' + (state.menu ? 'true' : 'false') + '">☰' +
+      (state.tab === 'products' || state.tab === 'outlets' ? '<i class="dot"></i>' : '') + '</button><h1>Rekap Sales</h1></div><div class="acts">' +
       (installEvt ? '<button class="btn small" data-act="install">Pasang</button>' : '') +
       '<button class="icon" data-act="refresh" aria-label="Segarkan data" title="Segarkan data">⟳</button>' +
       '<button class="icon" data-act="settings" aria-label="Pengaturan">⚙️</button></div></div>' +
@@ -486,6 +505,18 @@
         : '') +
       '<div class="sync">' + (getCfg() ? 'Sales: ' + esc(owner() || '(tanpa nama)') : '') +
       (state.data && state.loadedAt && !state.offlineAt ? ' · diperbarui ' + clock(state.loadedAt) : '') + '</div>';
+  }
+
+  function renderDrawer() {
+    var dr = $('drawer');
+    dr.hidden = !state.menu;
+    if (!state.menu) { dr.innerHTML = ''; return; }
+    dr.innerHTML = '<div class="dscrim" data-act="menu-close"></div><aside class="dpanel" role="dialog" aria-label="Menu navigasi">' +
+      '<div class="dhead"><b>Menu</b><button class="icon" data-act="menu-close" aria-label="Tutup menu">✕</button></div>' +
+      MENU.map(function (t) {
+        return '<button class="ditem" data-tab="' + t.id + '"' + (state.tab === t.id ? ' aria-current="page"' : '') +
+          '><span>' + t.icon + '</span>' + t.label + '</button>';
+      }).join('') + '</aside>';
   }
 
   function renderNav() {
@@ -498,6 +529,7 @@
   function render() {
     renderTop();
     renderNav();
+    renderDrawer();
     $('fab').style.display = state.tab === 'recap' || !getCfg() ? 'none' : 'flex';
     var v = $('view');
     v.className = state.busy && state.data ? 'busy' : '';
@@ -706,6 +738,13 @@
     return e.data.estimates.filter(function (x) { return (x.status === 'Menunggu') === (e.filter === 'open'); });
   }
 
+  function progBlock(done, total) {
+    if (!(done > 0)) return '';
+    var pct = Math.max(2, Math.min(100, Math.round(done / total * 100)));
+    return '<div class="bar" style="margin-top:8px"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="s">Tercapai <b>' + rp(done) + '</b> · Sisa <b>' + rp(Math.max(0, total - done)) + '</b> (' + Math.round(done / total * 100) + '%)</div>';
+  }
+
   function viewProdEst() {
     var e = state.est;
     if (!e.data) {
@@ -720,8 +759,9 @@
       ? '<div class="banner">Tidak terhubung. Menampilkan salinan terakhir (' +
         esc(new Date(e.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + ').</div>'
       : '';
-    h += '<div class="card summary"><div class="lbl">Estimasi produk baru yang dikejar</div><div class="big">' + rp(sm.total) + '</div>' +
-      '<div class="lbl">' + sm.open + ' estimasi · ' + sm.qty + ' item menunggu order</div></div>';
+    h += '<div class="card summary"><div class="lbl">Sisa estimasi produk baru yang dikejar</div><div class="big">' + rp(sm.total) + '</div>' +
+      '<div class="lbl">' + sm.open + ' estimasi · ' + sm.qty + ' item menunggu order' +
+      (sm.done > 0 ? ' · tercapai ' + rp(sm.done) + ' dari ' + rp(sm.plan) : '') + '</div></div>';
     if (all.length) {
       h += '<div class="card dl"><div class="lbl">Unduh rekap estimasi produk baru (' + (e.filter === 'open' ? 'Menunggu' : 'Selesai') + ')</div>' +
         '<div class="row"><button type="button" class="btn" data-act="est-xlsx">Excel (.xlsx)</button>' +
@@ -739,16 +779,18 @@
     return h + list.map(function (x) {
       var b = targetBadge(x);
       var acts = x.status === 'Menunggu'
-        ? '<button type="button" class="btn sm" data-act="est-done" data-id="' + esc(x.est) + '">✓ Sudah order</button>' +
+        ? '<button type="button" class="btn sm" data-act="est-progress" data-id="' + esc(x.est) + '">+ Catat tercapai</button>' +
+          '<button type="button" class="btn sm ghost" data-act="est-done" data-id="' + esc(x.est) + '">✓ Sudah order</button>' +
           '<button type="button" class="btn sm ghost" data-act="est-cancel" data-id="' + esc(x.est) + '">Batal</button>'
         : '<button type="button" class="btn sm ghost" data-act="est-reopen" data-id="' + esc(x.est) + '">Buka lagi</button>';
       return '<div class="card est" data-act="est-edit" data-id="' + esc(x.est) + '" role="button" tabindex="0">' +
         '<div class="top"><div><div class="t">' + esc(x.outlet) + '</div><div class="s">Target ' + esc(fmtDate(x.date)) + '</div></div>' +
         '<span class="bd ' + b.cls + '">' + esc(b.text) + '</span></div>' +
         '<ul class="lines">' + x.items.map(function (l) {
-          return '<li><span>' + esc(l.product) + '</span><span>' + l.qty + ' × ' + rp(l.price) + '</span></li>';
+          return '<li><span>' + esc(l.product) + '</span><span>' + (l.done > 0 ? l.done + '/' : '') + l.qty + ' × ' + rp(l.price) + '</span></li>';
         }).join('') + '</ul>' +
         (x.note ? '<div class="s" style="margin-top:4px">' + esc(x.note) + '</div>' : '') +
+        (x.status === 'Menunggu' ? progBlock(x.doneTotal || 0, x.total) : '') +
         '<div class="top" style="margin-top:8px"><b>' + rp(x.total) + '</b>' +
         '<button class="icon" data-act="est-del" data-id="' + esc(x.est) + '" aria-label="Hapus">🗑</button></div>' +
         '<div class="estacts">' + acts + '</div></div>';
@@ -828,8 +870,9 @@
       ? '<div class="banner">Tidak terhubung. Menampilkan salinan terakhir (' +
         esc(new Date(s.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + ').</div>'
       : '';
-    h += '<div class="card summary"><div class="lbl">Estimasi sales yang dikejar</div><div class="big">' + rp(sm.total) + '</div>' +
-      '<div class="lbl">' + sm.open + ' estimasi menunggu</div></div>';
+    h += '<div class="card summary"><div class="lbl">Sisa estimasi sales yang dikejar</div><div class="big">' + rp(sm.total) + '</div>' +
+      '<div class="lbl">' + sm.open + ' estimasi menunggu' +
+      (sm.achieved > 0 ? ' · tercapai ' + rp(sm.achieved) + ' dari ' + rp(sm.plan) : '') + '</div></div>';
     if (all.length) {
       h += '<div class="card dl"><div class="lbl">Unduh rekap estimasi sales (' + (s.filter === 'open' ? 'Menunggu' : 'Selesai') + ')</div>' +
         '<div class="row"><button type="button" class="btn" data-act="sest-xlsx">Excel (.xlsx)</button>' +
@@ -847,13 +890,15 @@
     return h + list.map(function (x) {
       var b = targetBadge(x);
       var acts = x.status === 'Menunggu'
-        ? '<button type="button" class="btn sm" data-act="sest-done" data-id="' + esc(x.id) + '">✓ Tercapai</button>' +
+        ? '<button type="button" class="btn sm" data-act="sest-progress" data-id="' + esc(x.id) + '">+ Catat tercapai</button>' +
+          '<button type="button" class="btn sm ghost" data-act="sest-done" data-id="' + esc(x.id) + '">✓ Tercapai penuh</button>' +
           '<button type="button" class="btn sm ghost" data-act="sest-cancel" data-id="' + esc(x.id) + '">Batal</button>'
         : '<button type="button" class="btn sm ghost" data-act="sest-reopen" data-id="' + esc(x.id) + '">Buka lagi</button>';
       return '<div class="card est" data-act="sest-edit" data-id="' + esc(x.id) + '" role="button" tabindex="0">' +
         '<div class="top"><div><div class="t">' + esc(x.outlet) + '</div><div class="s">Target ' + esc(fmtDate(x.date)) + '</div></div>' +
         '<span class="bd ' + b.cls + '">' + esc(b.text) + '</span></div>' +
         (x.note ? '<div class="s" style="margin-top:4px">' + esc(x.note) + '</div>' : '') +
+        (x.status === 'Menunggu' ? progBlock(x.achieved || 0, x.value) : '') +
         '<div class="top" style="margin-top:8px"><b>' + rp(x.value) + '</b>' +
         '<button class="icon" data-act="sest-del" data-id="' + esc(x.id) + '" aria-label="Hapus">🗑</button></div>' +
         '<div class="estacts">' + acts + '</div></div>';
@@ -879,7 +924,7 @@
       if (!(value > 0)) return 'Isi nilai estimasi sales (lebih dari 0).';
       return sestDo('saveSalesEstimate', [{
         id: editing ? editing.id : '', owner: owner(), date: v.date, outlet: outlet, value: value, note: v.note,
-        status: editing ? editing.status : 'Menunggu'
+        status: editing ? editing.status : 'Menunggu', achieved: editing ? (editing.achieved || 0) : 0
       }]);
     }, 'Simpan', function () { return Promise.resolve(); });
     combo(form.elements.outlet, function () {
@@ -894,20 +939,85 @@
     refresh();
   }
 
+  /* Catat tercapai sebagian: nilai (Rp) untuk estimasi sales. */
+  function sestProgressForm(x) {
+    var cur = x.achieved || 0;
+    var body =
+      '<div class="s">' + esc(x.outlet) + ' · estimasi <b>' + rp(x.value) + '</b></div>' +
+      '<label>Tercapai sampai sekarang (Rp)<input name="ach" inputmode="numeric" autocomplete="off" value="' + (cur || '') + '"></label>' +
+      '<div class="tbox"><div class="trow"><span>Tercapai</span><b id="pa">Rp 0</b></div>' +
+      '<div class="trow grand"><span>Sisa kekurangan</span><b id="pr">Rp 0</b></div></div>' +
+      '<div class="hint-sm">Isi total yang sudah tercapai, bukan tambahan. Jika sama dengan estimasi, otomatis ditandai tercapai penuh.</div>';
+    var form = openModal('Catat Tercapai', body, function (f) {
+      var a = parseInt(f.elements.ach.value, 10) || 0;
+      if (a > x.value) return 'Tidak boleh lebih dari nilai estimasi (' + rp(x.value) + ').';
+      return sestDo('setSalesEstimateProgress', [x.id, owner(), a]);
+    }, 'Simpan', function () { return Promise.resolve(); });
+    function refresh() {
+      var a = Math.min(parseInt(form.elements.ach.value, 10) || 0, 1e12);
+      $('pa').textContent = rp(a); $('pr').textContent = rp(Math.max(0, x.value - a));
+    }
+    form.addEventListener('input', function (e) {
+      if (e.target.name === 'ach') e.target.value = e.target.value.replace(/\D/g, '');
+      refresh();
+    });
+    form.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+    refresh();
+  }
+  /* Catat tercapai sebagian: qty per produk untuk estimasi produk baru. */
+  function estProgressForm(x) {
+    var body = '<div class="s">' + esc(x.outlet) + ' · target ' + esc(fmtDate(x.date)) + '</div>' + x.items.map(function (l) {
+      return '<div class="line" data-id="' + esc(l.id) + '" data-qty="' + l.qty + '" data-price="' + l.price + '">' +
+        '<div class="lhead"><b>' + esc(l.product) + '</b><span class="s">estimasi ' + l.qty + ' × ' + rp(l.price) + '</span></div>' +
+        '<div class="row"><label>Qty tercapai<input class="pq" inputmode="numeric" autocomplete="off" value="' + (l.done || '') + '"></label>' +
+        '<div class="sub">Sisa: <b class="prem">0</b></div></div></div>';
+    }).join('') +
+      '<div class="tbox"><div class="trow"><span>Tercapai</span><b id="pa">Rp 0</b></div>' +
+      '<div class="trow grand"><span>Sisa kekurangan</span><b id="pr">Rp 0</b></div></div>' +
+      '<div class="hint-sm">Isi total qty yang sudah tercapai per produk, bukan tambahan. Semua produk penuh = otomatis Sudah order.</div>';
+    var form = openModal('Catat Tercapai', body, function (f) {
+      var done = [];
+      var els = f.querySelectorAll('.line');
+      for (var i = 0; i < els.length; i++) {
+        var q = parseInt(els[i].querySelector('.pq').value, 10) || 0;
+        if (q > +els[i].getAttribute('data-qty')) return 'Produk ' + (i + 1) + ': melebihi qty estimasi.';
+        done.push({ id: els[i].getAttribute('data-id'), done: q });
+      }
+      return estDo('setEstimateProgress', [x.est, owner(), done]);
+    }, 'Simpan', function () { return Promise.resolve(); });
+    function refresh() {
+      var a = 0, r = 0;
+      Array.prototype.forEach.call(form.querySelectorAll('.line'), function (el) {
+        var qty = +el.getAttribute('data-qty'), price = +el.getAttribute('data-price');
+        var q = Math.min(parseInt(el.querySelector('.pq').value, 10) || 0, qty);
+        el.querySelector('.prem').textContent = (qty - q) + ' (' + rp((qty - q) * price) + ')';
+        a += q * price; r += (qty - q) * price;
+      });
+      $('pa').textContent = rp(a); $('pr').textContent = rp(r);
+    }
+    form.addEventListener('input', function (e) {
+      if (e.target.classList.contains('pq')) e.target.value = e.target.value.replace(/\D/g, '');
+      refresh();
+    });
+    form.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+    refresh();
+  }
+
   function buildSEstModel() {
     var s = state.est.s;
     var by = Object.create(null), order = [];
     sestList().slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (x) {
       var o = by[x.outlet];
-      if (!o) { o = by[x.outlet] = { name: x.outlet, count: 0, total: 0, rows: [] }; order.push(o); }
-      o.count++; o.total += x.value;
-      o.rows.push({ date: x.date, dateLabel: fmtDate(x.date), value: x.value, status: x.status, note: x.note || '' });
+      if (!o) { o = by[x.outlet] = { name: x.outlet, count: 0, total: 0, achieved: 0, rows: [] }; order.push(o); }
+      var ac = Math.min(x.achieved || 0, x.value);
+      o.count++; o.total += x.value; o.achieved += ac;
+      o.rows.push({ date: x.date, dateLabel: fmtDate(x.date), value: x.value, achieved: ac, status: x.status, note: x.note || '' });
     });
     order.sort(function (a, b) { return b.total - a.total || (a.name < b.name ? -1 : 1); });
-    var g = { count: 0, total: 0 };
-    order.forEach(function (o) { g.count += o.count; g.total += o.total; });
+    var g = { count: 0, total: 0, achieved: 0 };
+    order.forEach(function (o) { g.count += o.count; g.total += o.total; g.achieved += o.achieved; });
     return {
-      v: 2, filterLabel: s.filter === 'open' ? 'Menunggu' : 'Selesai / Batal', owner: owner(), outlets: order, grand: g,
+      v: 3, filterLabel: s.filter === 'open' ? 'Menunggu' : 'Selesai / Batal', owner: owner(), outlets: order, grand: g,
       printedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     };
   }
@@ -941,7 +1051,7 @@
     if (editing) editing.items.forEach(function (l) { known[l.product] = true; });
 
     function lineHtml(l) {
-      return '<div class="line">' +
+      return '<div class="line" data-done="' + (l.done || 0) + '">' +
         '<div class="lhead"><b class="ln">Produk</b><button type="button" class="icon x" aria-label="Hapus baris">✕</button></div>' +
         '<div class="cbw"><label>Nama produk<input class="lp cbin" autocomplete="off" placeholder="Ketuk untuk memilih produk" value="' + esc(l.product) + '"></label><div class="dd" hidden></div></div>' +
         '<div class="row"><label>Qty estimasi<input class="lq" inputmode="numeric" value="' + esc(l.qty) + '"></label>' +
@@ -973,7 +1083,7 @@
         if (!product || (!byName(d.products, product) && !known[product])) return no + 'pilih produk dari daftar.';
         if (!(qty > 0)) return no + 'qty harus lebih dari 0.';
         if (!(price >= 0)) return no + 'isi harga satuan.';
-        items.push({ product: product, qty: qty, price: price });
+        items.push({ product: product, qty: qty, price: price, done: Math.min(qty, parseInt(el.getAttribute('data-done'), 10) || 0) });
       }
       if (!items.length) return 'Isi minimal satu produk.';
       return estDo('saveEstimate', [{
@@ -1874,18 +1984,19 @@
     var by = Object.create(null), order = [];
     estList().slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (x) {
       var o = by[x.outlet];
-      if (!o) { o = by[x.outlet] = { name: x.outlet, count: 0, qty: 0, total: 0, rows: [] }; order.push(o); }
+      if (!o) { o = by[x.outlet] = { name: x.outlet, count: 0, qty: 0, doneQty: 0, total: 0, doneTotal: 0, rows: [] }; order.push(o); }
       o.count++;
       x.items.forEach(function (l) {
-        o.rows.push({ date: x.date, dateLabel: fmtDate(x.date), product: l.product, qty: l.qty, price: l.price, total: l.qty * l.price, status: x.status, note: x.note || '' });
-        o.qty += l.qty; o.total += l.qty * l.price;
+        var dn = Math.min(l.done || 0, l.qty);
+        o.rows.push({ date: x.date, dateLabel: fmtDate(x.date), product: l.product, qty: l.qty, done: dn, price: l.price, total: l.qty * l.price, status: x.status, note: x.note || '' });
+        o.qty += l.qty; o.doneQty += dn; o.total += l.qty * l.price; o.doneTotal += dn * l.price;
       });
     });
     order.sort(function (a, b) { return b.total - a.total || (a.name < b.name ? -1 : 1); });
-    var g = { count: 0, qty: 0, total: 0 };
-    order.forEach(function (o) { g.count += o.count; g.qty += o.qty; g.total += o.total; });
+    var g = { count: 0, qty: 0, doneQty: 0, total: 0, doneTotal: 0 };
+    order.forEach(function (o) { g.count += o.count; g.qty += o.qty; g.doneQty += o.doneQty; g.total += o.total; g.doneTotal += o.doneTotal; });
     return {
-      v: 2, filterLabel: e.filter === 'open' ? 'Menunggu' : 'Selesai / Batal', owner: owner(), outlets: order, grand: g,
+      v: 3, filterLabel: e.filter === 'open' ? 'Menunggu' : 'Selesai / Batal', owner: owner(), outlets: order, grand: g,
       printedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     };
   }
@@ -1990,9 +2101,13 @@
     } catch (e) { /* abaikan */ }
   }
 
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && state.menu) { state.menu = false; renderTop(); renderDrawer(); }
+  });
+
   document.addEventListener('click', function (e) {
     var tab = e.target.closest('[data-tab]');
-    if (tab) { state.tab = tab.getAttribute('data-tab'); state.openProducts = false; render(); window.scrollTo(0, 0); if (state.tab === 'est') ensureEstimates(); if (state.tab === 'stock') ensureStock(); return; }
+    if (tab) { state.menu = false; state.tab = tab.getAttribute('data-tab'); state.openProducts = false; render(); window.scrollTo(0, 0); if (state.tab === 'est') ensureEstimates(); if (state.tab === 'stock') ensureStock(); return; }
     if (e.target.closest('#fab')) {
       if (!state.data) return;
       ({ sales: saleForm, products: productForm, outlets: outletForm, est: state.est.sub === 'sales' ? sestForm : estForm, stock: stockForm }[state.tab] || function () {})();
@@ -2050,6 +2165,8 @@
       var sst = act === 'sest-done' ? 'Sudah order' : act === 'sest-cancel' ? 'Batal' : 'Menunggu';
       sestDo('setSalesEstimateStatus', [id, owner(), sst]).then(function () { toast('Ditandai: ' + (sst === 'Sudah order' ? 'Tercapai' : sst)); }, function (err) { toast(err.message); });
     }
+    else if (act === 'sest-progress') { var sp = findSEst(id); if (sp) sestProgressForm(sp); }
+    else if (act === 'est-progress') { var ep = findEst(id); if (ep) estProgressForm(ep); }
     else if (act === 'sest-xlsx' || act === 'sest-pdf') { exportSEst(act === 'sest-pdf' ? 'pdf' : 'xlsx'); }
     else if (act === 'est-filter') { state.est.filter = el.getAttribute('data-f') === 'done' ? 'done' : 'open'; render(); }
     else if (act === 'est-edit') { var ex = findEst(id); if (ex) estForm(ex); }
@@ -2063,6 +2180,8 @@
       var st = act === 'est-done' ? 'Sudah order' : act === 'est-cancel' ? 'Batal' : 'Menunggu';
       estDo('setEstimateStatus', [id, owner(), st]).then(function () { toast('Ditandai: ' + st); }, function (err) { toast(err.message); });
     }
+    else if (act === 'menu') { state.menu = !state.menu; renderTop(); renderDrawer(); }
+    else if (act === 'menu-close') { state.menu = false; renderTop(); renderDrawer(); }
     else if (act === 'settings') { openSetup(!getCfg()); }
     else if (act === 'install') {
       if (installEvt) { installEvt.prompt(); installEvt = null; renderTop(); }

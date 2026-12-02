@@ -241,19 +241,20 @@
     rows[0] = [cs('A1', 'Rekap Estimasi Produk Baru per Outlet', S.title)];
     rows[1] = [cs('A2', estMeta(m), S.muted)];
     rows[2] = [cs('A3', EST_NOTE + ' Tiap outlet punya sheet sendiri.', S.muted)];
-    rows[4] = ['No', 'Outlet', 'Estimasi', 'Qty', 'Total (Rp)'].map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
+    rows[4] = ['No', 'Outlet', 'Estimasi', 'Qty', 'Qty tercapai', 'Total (Rp)', 'Tercapai (Rp)', 'Sisa (Rp)'].map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
     var r = 6;
     m.outlets.forEach(function (o, i) {
       var n = String(r);
-      rows[r - 1] = [cn('A' + n, i + 1, S.int), cs('B' + n, o.name, S.text), cn('C' + n, o.count, S.int), cn('D' + n, o.qty, S.int), cn('E' + n, o.total, S.int)];
+      rows[r - 1] = [cn('A' + n, i + 1, S.int), cs('B' + n, o.name, S.text), cn('C' + n, o.count, S.int), cn('D' + n, o.qty, S.int), cn('E' + n, o.doneQty, S.int), cn('F' + n, o.total, S.int), cn('G' + n, o.doneTotal, S.int),
+        cf('H' + n, 'F' + n + '-G' + n, o.total - o.doneTotal, S.int)];
       r++;
     });
     var t = String(r), g = m.grand;
     function sum(col, v) { return cf(col + t, 'SUM(' + col + '6:' + col + (r - 1) + ')', v, S.totInt); }
-    rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank), sum('C', g.count), sum('D', g.qty), sum('E', g.total)];
-    return sheetXml(rows, [6, 38, 11, 10, 18], 5);
+    rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank), sum('C', g.count), sum('D', g.qty), sum('E', g.doneQty), sum('F', g.total), sum('G', g.doneTotal), sum('H', g.total - g.doneTotal)];
+    return sheetXml(rows, [6, 38, 11, 10, 13, 18, 18, 18], 5);
   }
-  var EST_HEAD = ['Target order', 'Produk', 'Qty', 'Harga', 'Total', 'Status', 'Catatan'];
+  var EST_HEAD = ['Target order', 'Produk', 'Qty', 'Qty tercapai', 'Qty sisa', 'Harga', 'Total', 'Tercapai (Rp)', 'Sisa (Rp)', 'Status', 'Catatan'];
   function estOutletSheet(m, o) {
     var rows = [];
     rows[0] = [cs('A1', 'Estimasi - ' + o.name, S.title)];
@@ -263,17 +264,19 @@
     var r = 6;
     o.rows.forEach(function (x) {
       var n = String(r);
-      rows[r - 1] = [cn('A' + n, serial(x.date), S.date), cs('B' + n, x.product, S.text), cn('C' + n, x.qty, S.int), cn('D' + n, x.price, S.int),
-        cf('E' + n, 'C' + n + '*D' + n, x.total, S.int), cs('F' + n, x.status, S.text), cs('G' + n, x.note || '', S.text)];
+      rows[r - 1] = [cn('A' + n, serial(x.date), S.date), cs('B' + n, x.product, S.text), cn('C' + n, x.qty, S.int), cn('D' + n, x.done, S.int),
+        cf('E' + n, 'C' + n + '-D' + n, x.qty - x.done, S.int), cn('F' + n, x.price, S.int),
+        cf('G' + n, 'C' + n + '*F' + n, x.total, S.int), cf('H' + n, 'D' + n + '*F' + n, x.done * x.price, S.int),
+        cf('I' + n, 'G' + n + '-H' + n, x.total - x.done * x.price, S.int), cs('J' + n, x.status, S.text), cs('K' + n, x.note || '', S.text)];
       r++;
     });
     var t = String(r);
     function sum(col, v) { return cf(col + t, 'SUM(' + col + '6:' + col + (r - 1) + ')', v, S.totInt); }
-    rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank), sum('C', o.qty), cb('D' + t, S.totBlank), sum('E', o.total), cb('F' + t, S.totBlank), cb('G' + t, S.totBlank)];
-    return sheetXml(rows, [14, 34, 8, 14, 16, 14, 30], 5);
+    rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank), sum('C', o.qty), sum('D', o.doneQty), sum('E', o.qty - o.doneQty), cb('F' + t, S.totBlank), sum('G', o.total), sum('H', o.doneTotal), sum('I', o.total - o.doneTotal), cb('J' + t, S.totBlank), cb('K' + t, S.totBlank)];
+    return sheetXml(rows, [14, 34, 8, 11, 9, 13, 15, 15, 15, 14, 28], 5);
   }
   function xlsxEst(m) {
-    if (!m || m.v !== 2) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    if (!m || m.v !== 3) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
     var used = {};
     var sheets = [{ name: sheetName('Ringkasan', used), xml: estSummarySheet(m) }];
     m.outlets.forEach(function (o) { sheets.push({ name: sheetName(o.name, used), xml: estOutletSheet(m, o) }); });
@@ -290,36 +293,39 @@
     rows[0] = [cs('A1', 'Rekap Estimasi Sales per Outlet', S.title)];
     rows[1] = [cs('A2', sMeta(m), S.muted)];
     rows[2] = [cs('A3', SEST_NOTE + ' Tiap outlet punya sheet sendiri.', S.muted)];
-    rows[4] = ['No', 'Outlet', 'Estimasi', 'Nilai (Rp)'].map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
+    rows[4] = ['No', 'Outlet', 'Estimasi', 'Nilai (Rp)', 'Tercapai (Rp)', 'Sisa (Rp)'].map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
     var r = 6;
     m.outlets.forEach(function (o, i) {
       var n = String(r);
-      rows[r - 1] = [cn('A' + n, i + 1, S.int), cs('B' + n, o.name, S.text), cn('C' + n, o.count, S.int), cn('D' + n, o.total, S.int)];
+      rows[r - 1] = [cn('A' + n, i + 1, S.int), cs('B' + n, o.name, S.text), cn('C' + n, o.count, S.int), cn('D' + n, o.total, S.int), cn('E' + n, o.achieved, S.int),
+        cf('F' + n, 'D' + n + '-E' + n, o.total - o.achieved, S.int)];
       r++;
     });
     var t = String(r), g = m.grand;
     function sum(col, v) { return cf(col + t, 'SUM(' + col + '6:' + col + (r - 1) + ')', v, S.totInt); }
-    rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank), sum('C', g.count), sum('D', g.total)];
-    return sheetXml(rows, [6, 38, 11, 20], 5);
+    rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank), sum('C', g.count), sum('D', g.total), sum('E', g.achieved), sum('F', g.total - g.achieved)];
+    return sheetXml(rows, [6, 38, 11, 20, 20, 20], 5);
   }
   function sOutletSheet(m, o) {
     var rows = [];
     rows[0] = [cs('A1', 'Estimasi Sales - ' + o.name, S.title)];
     rows[1] = [cs('A2', sMeta(m), S.muted)];
     rows[2] = [cs('A3', SEST_NOTE, S.muted)];
-    rows[4] = ['Target', 'Nilai (Rp)', 'Status', 'Catatan'].map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
+    rows[4] = ['Target', 'Nilai (Rp)', 'Tercapai (Rp)', 'Sisa (Rp)', 'Status', 'Catatan'].map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
     var r = 6;
     o.rows.forEach(function (x) {
       var n = String(r);
-      rows[r - 1] = [cn('A' + n, serial(x.date), S.date), cn('B' + n, x.value, S.int), cs('C' + n, x.status, S.text), cs('D' + n, x.note || '', S.text)];
+      rows[r - 1] = [cn('A' + n, serial(x.date), S.date), cn('B' + n, x.value, S.int), cn('C' + n, x.achieved, S.int),
+        cf('D' + n, 'B' + n + '-C' + n, x.value - x.achieved, S.int), cs('E' + n, x.status, S.text), cs('F' + n, x.note || '', S.text)];
       r++;
     });
     var t = String(r);
-    rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cf('B' + t, 'SUM(B6:B' + (r - 1) + ')', o.total, S.totInt), cb('C' + t, S.totBlank), cb('D' + t, S.totBlank)];
-    return sheetXml(rows, [14, 20, 14, 36], 5);
+    rows[r - 1] = [cs('A' + t, 'Total', S.totLabel), cf('B' + t, 'SUM(B6:B' + (r - 1) + ')', o.total, S.totInt),
+      cf('C' + t, 'SUM(C6:C' + (r - 1) + ')', o.achieved, S.totInt), cf('D' + t, 'SUM(D6:D' + (r - 1) + ')', o.total - o.achieved, S.totInt), cb('E' + t, S.totBlank), cb('F' + t, S.totBlank)];
+    return sheetXml(rows, [14, 18, 18, 18, 14, 34], 5);
   }
   function xlsxSEst(m) {
-    if (!m || m.v !== 2) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    if (!m || m.v !== 3) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
     var used = {};
     var sheets = [{ name: sheetName('Ringkasan', used), xml: sSummarySheet(m) }];
     m.outlets.forEach(function (o) { sheets.push({ name: sheetName(o.name, used), xml: sOutletSheet(m, o) }); });
@@ -403,7 +409,7 @@
   }
 
   function pdfEst(m) {
-    if (!m || m.v !== 2) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    if (!m || m.v !== 3) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
     var jsPDF = global.jspdf && global.jspdf.jsPDF;
     if (!jsPDF) throw new Error('Pustaka PDF belum termuat.');
     var doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -433,21 +439,21 @@
     var y = heading('Rekap Estimasi Produk Baru per Outlet', meta, 'Dibuat: ' + m.printedAt + '   |   Nominal dalam Rupiah');
     doc.autoTable(opts({
       startY: y,
-      head: [['No', 'Outlet', 'Estimasi', 'Qty', 'Total']],
-      body: m.outlets.map(function (o, i) { return [String(i + 1), o.name, fmt(o.count), fmt(o.qty), fmt(o.total)]; }),
-      foot: [['', 'Total semua outlet', R(fmt(g.count)), R(fmt(g.qty)), R(fmt(g.total))]],
-      columnStyles: { 0: { halign: 'center', cellWidth: 12 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } }
+      head: [['No', 'Outlet', 'Estimasi', 'Qty', 'Qty tercapai', 'Total', 'Tercapai', 'Sisa']],
+      body: m.outlets.map(function (o, i) { return [String(i + 1), o.name, fmt(o.count), fmt(o.qty), fmt(o.doneQty), fmt(o.total), fmt(o.doneTotal), fmt(o.total - o.doneTotal)]; }),
+      foot: [['', 'Total semua outlet', R(fmt(g.count)), R(fmt(g.qty)), R(fmt(g.doneQty)), R(fmt(g.total)), R(fmt(g.doneTotal)), R(fmt(g.total - g.doneTotal))]],
+      columnStyles: { 0: { halign: 'center', cellWidth: 12 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right', fontStyle: 'bold' } }
     }));
     m.outlets.forEach(function (o) {
       doc.addPage();
-      var sy = heading(o.name, meta, o.count + ' estimasi   |   ' + fmt(o.qty) + ' item   |   Total ' + fmt(o.total));
+      var sy = heading(o.name, meta, o.count + ' estimasi   |   ' + fmt(o.qty) + ' item   |   Total ' + fmt(o.total) + '   |   Tercapai ' + fmt(o.doneTotal) + '   |   Sisa ' + fmt(o.total - o.doneTotal));
       doc.autoTable(opts({
         startY: sy,
-        head: [['Target order', 'Produk', 'Qty', 'Harga', 'Total', 'Status', 'Catatan']],
-        body: o.rows.map(function (x) { return [x.dateLabel, x.product, fmt(x.qty), fmt(x.price), fmt(x.total), x.status, x.note || '']; }),
-        foot: [['Total', '', R(fmt(o.qty)), '', R(fmt(o.total)), '', '']],
-        columnStyles: { 0: { cellWidth: 28 }, 2: { halign: 'right', cellWidth: 16 }, 3: { halign: 'right', cellWidth: 28 },
-          4: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }, 5: { cellWidth: 26 } }
+        head: [['Target', 'Produk', 'Qty', 'Tercapai', 'Sisa', 'Harga', 'Total', 'Sisa (Rp)', 'Status', 'Catatan']],
+        body: o.rows.map(function (x) { return [x.dateLabel, x.product, fmt(x.qty), fmt(x.done), fmt(x.qty - x.done), fmt(x.price), fmt(x.total), fmt(x.total - x.done * x.price), x.status, x.note || '']; }),
+        foot: [['Total', '', R(fmt(o.qty)), R(fmt(o.doneQty)), R(fmt(o.qty - o.doneQty)), '', R(fmt(o.total)), R(fmt(o.total - o.doneTotal)), '', '']],
+        columnStyles: { 0: { cellWidth: 24 }, 2: { halign: 'right', cellWidth: 13 }, 3: { halign: 'right', cellWidth: 17 }, 4: { halign: 'right', cellWidth: 13 },
+          5: { halign: 'right', cellWidth: 22 }, 6: { halign: 'right', cellWidth: 25, fontStyle: 'bold' }, 7: { halign: 'right', cellWidth: 25 }, 8: { cellWidth: 22 } }
       }));
     });
     var pages = doc.getNumberOfPages(), H = doc.internal.pageSize.getHeight();
@@ -460,7 +466,7 @@
   }
 
   function pdfSEst(m) {
-    if (!m || m.v !== 2) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    if (!m || m.v !== 3) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
     var jsPDF = global.jspdf && global.jspdf.jsPDF;
     if (!jsPDF) throw new Error('Pustaka PDF belum termuat.');
     var doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -490,20 +496,20 @@
     var y = heading('Rekap Estimasi Sales per Outlet', meta, 'Dibuat: ' + m.printedAt + '   |   Nominal dalam Rupiah');
     doc.autoTable(opts({
       startY: y,
-      head: [['No', 'Outlet', 'Estimasi', 'Nilai']],
-      body: m.outlets.map(function (o, i) { return [String(i + 1), o.name, fmt(o.count), fmt(o.total)]; }),
-      foot: [['', 'Total semua outlet', R(fmt(g.count)), R(fmt(g.total))]],
-      columnStyles: { 0: { halign: 'center', cellWidth: 12 }, 2: { halign: 'right' }, 3: { halign: 'right', fontStyle: 'bold' } }
+      head: [['No', 'Outlet', 'Estimasi', 'Nilai', 'Tercapai', 'Sisa']],
+      body: m.outlets.map(function (o, i) { return [String(i + 1), o.name, fmt(o.count), fmt(o.total), fmt(o.achieved), fmt(o.total - o.achieved)]; }),
+      foot: [['', 'Total semua outlet', R(fmt(g.count)), R(fmt(g.total)), R(fmt(g.achieved)), R(fmt(g.total - g.achieved))]],
+      columnStyles: { 0: { halign: 'center', cellWidth: 12 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } }
     }));
     m.outlets.forEach(function (o) {
       doc.addPage();
-      var sy = heading(o.name, meta, o.count + ' estimasi   |   Total ' + fmt(o.total));
+      var sy = heading(o.name, meta, o.count + ' estimasi   |   Nilai ' + fmt(o.total) + '   |   Tercapai ' + fmt(o.achieved) + '   |   Sisa ' + fmt(o.total - o.achieved));
       doc.autoTable(opts({
         startY: sy,
-        head: [['Target', 'Nilai', 'Status', 'Catatan']],
-        body: o.rows.map(function (x) { return [x.dateLabel, fmt(x.value), x.status, x.note || '']; }),
-        foot: [['Total', R(fmt(o.total)), '', '']],
-        columnStyles: { 0: { cellWidth: 32 }, 1: { halign: 'right', cellWidth: 40, fontStyle: 'bold' }, 2: { cellWidth: 30 } }
+        head: [['Target', 'Nilai', 'Tercapai', 'Sisa', 'Status', 'Catatan']],
+        body: o.rows.map(function (x) { return [x.dateLabel, fmt(x.value), fmt(x.achieved), fmt(x.value - x.achieved), x.status, x.note || '']; }),
+        foot: [['Total', R(fmt(o.total)), R(fmt(o.achieved)), R(fmt(o.total - o.achieved)), '', '']],
+        columnStyles: { 0: { cellWidth: 30 }, 1: { halign: 'right', cellWidth: 34 }, 2: { halign: 'right', cellWidth: 34 }, 3: { halign: 'right', cellWidth: 34, fontStyle: 'bold' }, 4: { cellWidth: 28 } }
       }));
     });
     var pages = doc.getNumberOfPages(), H = doc.internal.pageSize.getHeight();
