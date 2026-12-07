@@ -521,5 +521,61 @@
     return doc.output('blob');
   }
 
-  global.RSExport = { xlsx: xlsx, pdf: pdf, xlsxEst: xlsxEst, pdfEst: pdfEst, xlsxSEst: xlsxSEst, pdfSEst: pdfSEst };
+
+  /* ------------------------------------------------------------------ HARGA JADI */
+  function priceMeta(m) {
+    return 'Diskon umum: ' + String(m.disc).replace('.', ',') + '%   |   PPN umum: ' + String(m.tax).replace('.', ',') + '%' +
+      (m.owner ? '   |   Sales: ' + m.owner : '') + '   |   Dibuat: ' + m.printedAt;
+  }
+  var PRICE_NOTE = 'Harga setelah diskon = Harga - Diskon. Harga jadi = Harga setelah diskon + PPN (dihitung dari harga setelah diskon). Nominal dalam Rupiah.';
+  function xlsxPrice(m) {
+    if (!m || m.v !== 1) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    var rows = [];
+    rows[0] = [cs('A1', 'Daftar Harga Jadi Produk', S.title)];
+    rows[1] = [cs('A2', priceMeta(m), S.muted)];
+    rows[2] = [cs('A3', PRICE_NOTE, S.muted)];
+    rows[4] = ['No', 'Produk', 'Satuan', 'Harga', 'Diskon (%)', 'Harga setelah diskon', 'PPN (%)', 'Harga jadi (setelah diskon + PPN)']
+      .map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
+    var r = 6;
+    m.rows.forEach(function (x, i) {
+      var n = String(r);
+      rows[r - 1] = [cn('A' + n, i + 1, S.int), cs('B' + n, x.name, S.text), cs('C' + n, x.unit, S.text), cn('D' + n, x.price, S.int),
+        cn('E' + n, x.disc, S.gen), cf('F' + n, 'D' + n + '-ROUND(D' + n + '*E' + n + '/100,0)', x.afterDisc, S.int),
+        cn('G' + n, x.tax, S.gen), cf('H' + n, 'F' + n + '+ROUND(F' + n + '*G' + n + '/100,0)', x.final, S.int)];
+      r++;
+    });
+    return book([{ name: 'Harga Jadi', xml: sheetXml(rows, [6, 38, 10, 14, 11, 20, 10, 26], 5) }]);
+  }
+  function pdfPrice(m) {
+    if (!m || m.v !== 1) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    var jsPDF = global.jspdf && global.jspdf.jsPDF;
+    if (!jsPDF) throw new Error('Pustaka PDF belum termuat.');
+    var doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    if (typeof doc.autoTable !== 'function') throw new Error('Pustaka tabel PDF belum termuat.');
+    var W = doc.internal.pageSize.getWidth(), M = 14, H = doc.internal.pageSize.getHeight();
+    doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
+    doc.text('Daftar Harga Jadi Produk', M, 16);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(100);
+    doc.text(doc.splitTextToSize(priceMeta(m), W - 2 * M), M, 22);
+    doc.text(doc.splitTextToSize(PRICE_NOTE, W - 2 * M), M, 27);
+    function pc(n) { return String(n).replace('.', ',') + '%'; }
+    doc.autoTable({
+      startY: 34, theme: 'grid', margin: { left: M, right: M, bottom: 14 },
+      styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8, lineColor: [191, 199, 213], lineWidth: 0.2, textColor: 20 },
+      headStyles: { fillColor: [26, 115, 232], textColor: 255, fontStyle: 'bold', halign: 'center', valign: 'middle' },
+      head: [['No', 'Produk', 'Satuan', 'Harga', 'Diskon', 'Harga setelah diskon', 'PPN', 'Harga jadi']],
+      body: m.rows.map(function (x, i) { return [String(i + 1), x.name, x.unit, fmt(x.price), pc(x.disc), fmt(x.afterDisc), pc(x.tax), fmt(x.final)]; }),
+      columnStyles: { 0: { halign: 'center', cellWidth: 12 }, 2: { cellWidth: 20 }, 3: { halign: 'right' }, 4: { halign: 'right', cellWidth: 20 },
+        5: { halign: 'right' }, 6: { halign: 'right', cellWidth: 20 }, 7: { halign: 'right', fontStyle: 'bold' } }
+    });
+    var pages = doc.getNumberOfPages();
+    for (var i = 1; i <= pages; i++) {
+      doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130);
+      doc.text('Rekap Sales - Harga Jadi', M, H - 7);
+      doc.text('Halaman ' + i + ' dari ' + pages, W - M, H - 7, { align: 'right' });
+    }
+    return doc.output('blob');
+  }
+
+  global.RSExport = { xlsx: xlsx, pdf: pdf, xlsxEst: xlsxEst, pdfEst: pdfEst, xlsxSEst: xlsxSEst, pdfSEst: pdfSEst, xlsxPrice: xlsxPrice, pdfPrice: pdfPrice };
 })(window);

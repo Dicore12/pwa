@@ -96,6 +96,8 @@
   .bar { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; margin: 4px 0; }
   .bar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
 
+  .hj { color: var(--primary); font-size: 1.05em; }
+  .card.item .no { color: var(--muted); font-weight: 700; }
   .brand { display: flex; align-items: center; gap: 2px; }
   .brand h1 { margin: 0 0 4px; }
   .menubtn { position: relative; font-size: 22px; }
@@ -223,11 +225,13 @@
   // Tab Produk dan Outlet ada di navigation bar samping (tombol ☰ di kiri atas), bukan di bilah bawah.
   var MENU = [
     { id: 'products', label: 'Produk', icon: '📦' },
-    { id: 'outlets', label: 'Outlet', icon: '🏪' }
+    { id: 'outlets', label: 'Outlet', icon: '🏪' },
+    { id: 'price', label: 'Harga Jadi', icon: '🏷️' }
   ];
   // Sinkronisasi otomatis: cek perubahan dari perangkat lain tiap beberapa detik selama aplikasi terlihat.
   // Versi API Code.gs yang dibutuhkan aplikasi ini (lihat API_VERSION di Code.gs).
   var API_NEED = 3;           // minimal untuk fungsi dasar; fitur Estimasi butuh 4
+  var PRICE_KEY = 'rs-price';
   var EST_KEY = 'rs-est';
   var SEST_KEY = 'rs-sest';
   var STOCK_KEY = 'rs-stock';     // cadangan daftar estimasi untuk dilihat offline
@@ -237,7 +241,7 @@
   function newStock() { return { data: null, at: 0, loading: false, error: '', offline: false, view: 'cek', openW: {} }; }
   function newEst() { return { data: null, at: 0, loading: false, error: '', offline: false, filter: 'open', sub: 'prod', s: newSEst() }; }
   var state = { stock: newStock(), est: newEst(), tab: 'sales', month: ym(new Date()), data: null, sig: '', error: null, busy: false,
-                offlineAt: 0, loadedAt: 0, pending: null, onPending: null, openProducts: false, kind: 'all' };
+                offlineAt: 0, loadedAt: 0, pending: null, onPending: null, openProducts: false, openPrice: false, kind: 'all' };
   var installEvt = null;
   var seq = 0;          // setiap pemuatan baru membuat balasan pemuatan lama diabaikan
   var inflight = 0;
@@ -495,7 +499,7 @@
     var showMonth = state.tab === 'sales' || state.tab === 'recap';
     $('top').innerHTML =
       '<div class="toprow"><div class="brand"><button class="icon menubtn" data-act="menu" aria-label="Menu navigasi" aria-haspopup="true" aria-expanded="' + (state.menu ? 'true' : 'false') + '">☰' +
-      (state.tab === 'products' || state.tab === 'outlets' ? '<i class="dot"></i>' : '') + '</button><h1>Rekap Sales</h1></div><div class="acts">' +
+      (MENU.some(function (t) { return t.id === state.tab; }) ? '<i class="dot"></i>' : '') + '</button><h1>Rekap Sales</h1></div><div class="acts">' +
       (installEvt ? '<button class="btn small" data-act="install">Pasang</button>' : '') +
       '<button class="icon" data-act="refresh" aria-label="Segarkan data" title="Segarkan data">⟳</button>' +
       '<button class="icon" data-act="settings" aria-label="Pengaturan">⚙️</button></div></div>' +
@@ -530,7 +534,7 @@
     renderTop();
     renderNav();
     renderDrawer();
-    $('fab').style.display = state.tab === 'recap' || !getCfg() ? 'none' : 'flex';
+    $('fab').style.display = state.tab === 'recap' || state.tab === 'price' || !getCfg() ? 'none' : 'flex';
     var v = $('view');
     v.className = state.busy && state.data ? 'busy' : '';
     if (!getCfg()) {
@@ -553,7 +557,7 @@
         esc(new Date(state.offlineAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) +
         '). Perubahan butuh koneksi internet.</div>'
       : '');
-    v.innerHTML = banner + { sales: viewSales, products: viewProducts, outlets: viewOutlets, recap: viewRecap }[state.tab]();
+    v.innerHTML = banner + { sales: viewSales, products: viewProducts, outlets: viewOutlets, recap: viewRecap, price: viewPrice }[state.tab]();
   }
 
   function summaryCard(s) {
@@ -1188,6 +1192,103 @@
     }
     return '<div class="card"><div class="t">Jenis penjualan</div>' + row('baru') + row('biasa') + '</div>';
   }
+  /* ------------------------------------------------------------ harga jadi (harga setelah diskon + PPN) */
+  // Pengaturan tersimpan di perangkat ini: diskon dan PPN umum, serta pengecualian per produk (kosong = ikut umum).
+  function readPriceCfg() {
+    var c = null;
+    try { c = JSON.parse(localStorage.getItem(PRICE_KEY) || 'null'); } catch (e) { c = null; }
+    c = c && typeof c === 'object' ? c : {};
+    return { disc: isFinite(c.disc) ? +c.disc : 0, tax: isFinite(c.tax) ? +c.tax : 11, over: c.over && typeof c.over === 'object' ? c.over : {} };
+  }
+  function writePriceCfg(c) { try { localStorage.setItem(PRICE_KEY, JSON.stringify(c)); } catch (e) { /* abaikan */ } }
+  /** Satu baris per produk: harga, harga setelah diskon, harga jadi (setelah diskon + PPN). */
+  function priceRows() {
+    var c = readPriceCfg();
+    return ((state.data && state.data.products) || []).map(function (p) {
+      var o = c.over[p.id] || {};
+      var disc = o.disc != null ? o.disc : c.disc, tax = o.tax != null ? o.tax : c.tax;
+      var r = calc(1, p.price, disc, tax);
+      return { id: p.id, name: p.name, unit: p.unit || '', price: p.price, disc: disc, tax: tax,
+               custom: o.disc != null || o.tax != null, afterDisc: p.price - r.discAmt, final: r.total };
+    });
+  }
+  function priceTable() {
+    var rows = priceRows();
+    if (!rows.length) return '<div class="empty" style="padding:12px">Belum ada produk.</div>';
+    return rows.map(function (r, i) {
+      return '<div class="card item" data-act="edit-price" data-id="' + esc(r.id) + '">' +
+        '<div class="grow"><div class="t"><span class="no">' + (i + 1) + '.</span> ' + esc(r.name) + (r.custom ? ' <span class="bd new">khusus</span>' : '') + '</div>' +
+        '<div class="s">Harga ' + rp(r.price) + ' / ' + esc(r.unit) + '</div>' +
+        '<div class="s">Setelah diskon ' + fmtPct(r.disc) + '%: <b>' + rp(r.afterDisc) + '</b></div>' +
+        '<div class="s">Setelah diskon + PPN ' + fmtPct(r.tax) + '%: <b class="hj">' + rp(r.final) + '</b></div></div></div>';
+    }).join('');
+  }
+  function priceDl() {
+    return '<div class="card dl"><div class="t">Unduh daftar harga jadi</div>' +
+      '<div class="s">Nama produk, harga, harga setelah diskon, dan harga jadi setelah PPN</div>' +
+      '<div class="row"><button type="button" class="btn" data-act="price-xlsx">Excel (.xlsx)</button>' +
+      '<button type="button" class="btn" data-act="price-pdf">PDF</button></div></div>';
+  }
+  function viewPrice() {
+    var c = readPriceCfg();
+    return '<div class="card"><div class="t">Pengaturan umum</div>' +
+      '<div class="s">Berlaku untuk semua produk. Ketuk produk untuk diskon/PPN khusus produk itu. Disimpan di perangkat ini.</div>' +
+      '<div class="row"><label>Diskon (%)<input id="pdisc" data-price-set="disc" inputmode="decimal" autocomplete="off" value="' + fmtPct(c.disc) + '"></label>' +
+      '<label>PPN (%)<input id="ptax" data-price-set="tax" inputmode="decimal" autocomplete="off" value="' + fmtPct(c.tax) + '"></label></div></div>' +
+      priceDl() + '<h3>Harga Jadi (' + priceRows().length + ' produk)</h3>' + priceTable();
+  }
+  function priceForm(id) {
+    var p = (state.data.products || []).filter(function (x) { return x.id === id; })[0];
+    if (!p) return;
+    var c = readPriceCfg(), o = c.over[id] || {};
+    var body = '<div class="s">' + esc(p.name) + ' · ' + rp(p.price) + '. Kosongkan untuk ikut pengaturan umum (diskon ' + fmtPct(c.disc) + '%, PPN ' + fmtPct(c.tax) + '%).</div>' +
+      '<div class="row"><label>Diskon khusus (%)<input name="disc" inputmode="decimal" autocomplete="off" value="' + (o.disc != null ? fmtPct(o.disc) : '') + '"></label>' +
+      '<label>PPN khusus (%)<input name="tax" inputmode="decimal" autocomplete="off" value="' + (o.tax != null ? fmtPct(o.tax) : '') + '"></label></div>' +
+      '<div class="tbox"><div class="trow"><span>Setelah diskon</span><b id="pd">-</b></div><div class="trow grand"><span>Harga jadi</span><b id="pf">-</b></div></div>';
+    var form = openModal('Harga Jadi', body, function (f) {
+      var out = {}, bad = false;
+      ['disc', 'tax'].forEach(function (k) {
+        var v = f.elements[k].value.trim();
+        if (v === '') return;
+        var n = pctNum(v);
+        if (isNaN(n)) { bad = true; return; }
+        out[k] = n;
+      });
+      if (bad) return 'Persen tidak valid (0-100, maksimal 2 desimal).';
+      var cc = readPriceCfg();
+      if (out.disc == null && out.tax == null) delete cc.over[id]; else cc.over[id] = out;
+      writePriceCfg(cc);
+    }, 'Simpan', function () { render(); return Promise.resolve(); });
+    function refresh() {
+      var d = form.elements.disc.value.trim() === '' ? c.disc : pctNum(form.elements.disc.value);
+      var t = form.elements.tax.value.trim() === '' ? c.tax : pctNum(form.elements.tax.value);
+      if (isNaN(d) || isNaN(t)) { $('pd').textContent = '-'; $('pf').textContent = '-'; return; }
+      var r = calc(1, p.price, d, t);
+      $('pd').textContent = rp(p.price - r.discAmt); $('pf').textContent = rp(r.total);
+    }
+    form.addEventListener('input', refresh);
+    form.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+    refresh();
+  }
+  function buildPriceModel() {
+    var c = readPriceCfg();
+    return { v: 1, printedAt: new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }),
+             owner: owner(), disc: c.disc, tax: c.tax, rows: priceRows() };
+  }
+  function exportPrice(kind) {
+    if (exporting) return Promise.resolve();
+    var model = buildPriceModel();
+    if (!model.rows.length) { toast('Belum ada produk untuk diunduh.'); return Promise.resolve(); }
+    exporting = true;
+    toast(kind === 'pdf' ? 'Menyiapkan PDF…' : 'Menyiapkan Excel…');
+    var name = 'Harga-Jadi-' + today() + (kind === 'pdf' ? '.pdf' : '.xlsx');
+    return loadExport(kind).then(function () {
+      return kind === 'pdf' ? window.RSExport.pdfPrice(model) : window.RSExport.xlsxPrice(model);
+    }).then(function (blob) { saveBlob(blob, name); toast('File diunduh: ' + name); })
+      .catch(function (err) { toast('Gagal membuat file: ' + err.message); })
+      .then(function () { exporting = false; });
+  }
+
   function viewRecap() {
     var d = vdata();
     var dl = d.notas.length
@@ -1201,6 +1302,10 @@
       '<span>Per Produk (' + d.byProduct.length + ')<small>' + (state.openProducts ? 'Ketuk untuk menutup' : d.byProduct.length + ' produk · ketuk untuk melihat') + '</small></span>' +
       '<span class="chev">' + (state.openProducts ? '▾' : '▸') + '</span></button>' +
       (state.openProducts ? bars(d.byProduct) : '') +
+      '<button type="button" class="sechead" data-act="toggle-price" aria-expanded="' + state.openPrice + '">' +
+      '<span>Harga Jadi (' + priceRows().length + ')<small>' + (state.openPrice ? 'Ketuk untuk menutup' : 'Harga setelah diskon + PPN · ketuk untuk melihat') + '</small></span>' +
+      '<span class="chev">' + (state.openPrice ? '▾' : '▸') + '</span></button>' +
+      (state.openPrice ? priceDl() + priceTable() : '') +
       '<h3>Per Outlet (' + d.byOutlet.length + ' outlet)</h3>' + bars(d.byOutlet, 'outlet-detail');
   }
 
@@ -2101,13 +2206,21 @@
     } catch (e) { /* abaikan */ }
   }
 
+  document.addEventListener('change', function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute('data-price-set');
+    if (!k) return;
+    var n = pctNum(e.target.value);
+    if (isNaN(n)) toast('Persen tidak valid (0-100, maksimal 2 desimal).');
+    else { var c = readPriceCfg(); c[k] = n; writePriceCfg(c); }
+    render();
+  });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && state.menu) { state.menu = false; renderTop(); renderDrawer(); }
   });
 
   document.addEventListener('click', function (e) {
     var tab = e.target.closest('[data-tab]');
-    if (tab) { state.menu = false; state.tab = tab.getAttribute('data-tab'); state.openProducts = false; render(); window.scrollTo(0, 0); if (state.tab === 'est') ensureEstimates(); if (state.tab === 'stock') ensureStock(); return; }
+    if (tab) { state.menu = false; state.tab = tab.getAttribute('data-tab'); state.openProducts = false; state.openPrice = false; render(); window.scrollTo(0, 0); if (state.tab === 'est') ensureEstimates(); if (state.tab === 'stock') ensureStock(); return; }
     if (e.target.closest('#fab')) {
       if (!state.data) return;
       ({ sales: saleForm, products: productForm, outlets: outletForm, est: state.est.sub === 'sales' ? sestForm : estForm, stock: stockForm }[state.tab] || function () {})();
@@ -2124,6 +2237,9 @@
       reload();
     } else if (act === 'retry') { reload(); }
     else if (act === 'dl-xlsx' || act === 'dl-pdf') { exportRecap(act === 'dl-pdf' ? 'pdf' : 'xlsx', null); }
+    else if (act === 'toggle-price') { state.openPrice = !state.openPrice; render(); }
+    else if (act === 'edit-price') { priceForm(id); }
+    else if (act === 'price-xlsx' || act === 'price-pdf') { exportPrice(act === 'price-pdf' ? 'pdf' : 'xlsx'); }
     else if (act === 'toggle-products') { state.openProducts = !state.openProducts; render(); }
     else if (act === 'refresh') {
       if (state.tab === 'est') refreshEst(true); else if (state.tab === 'stock') loadStock(true); else reload({ silent: !!d, manual: true });
