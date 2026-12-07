@@ -146,7 +146,7 @@
   function outletSheet(model, o) {
     var rows = [];
     rows[0] = [cs('A1', 'Rekap Penjualan - ' + o.name, S.title)];
-    rows[1] = [cs('A2', 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : ''), S.muted)];
+    rows[1] = [cs('A2', 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.productLabel ? '   |   Produk: ' + model.productLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : ''), S.muted)];
     rows[2] = [cs('A3', 'Dibuat: ' + model.printedAt + '   |   Nominal dalam Rupiah', S.muted)];
     rows[4] = OUTLET_HEAD.map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
     var r = 6;
@@ -173,7 +173,7 @@
   function summarySheet(model) {
     var rows = [];
     rows[0] = [cs('A1', 'Rekap Penjualan per Outlet', S.title)];
-    rows[1] = [cs('A2', 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : ''), S.muted)];
+    rows[1] = [cs('A2', 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.productLabel ? '   |   Produk: ' + model.productLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : ''), S.muted)];
     rows[2] = [cs('A3', 'Dibuat: ' + model.printedAt + '   |   Nominal dalam Rupiah. Tiap outlet punya sheet sendiri.', S.muted)];
     var head = ['No', 'Outlet', 'Transaksi', 'Item', 'Subtotal', 'Diskon (Rp)', 'Pajak (Rp)', 'Total', 'Sudah invoice (Rp)', 'Belum invoice (Rp)'];
     rows[4] = head.map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
@@ -341,7 +341,7 @@
     var W = doc.internal.pageSize.getWidth();
     var M = 14;
     var BLUE = [26, 115, 232], LIGHT = [232, 240, 254];
-    var meta = 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : '');
+    var meta = 'Bulan: ' + model.monthLabel + (model.kindLabel ? '   |   Jenis: ' + model.kindLabel : '') + (model.productLabel ? '   |   Produk: ' + model.productLabel : '') + (model.owner ? '   |   Sales: ' + model.owner : '');
 
     function heading(title, sub1, sub2) {
       doc.setTextColor(20);

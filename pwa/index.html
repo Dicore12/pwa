@@ -96,6 +96,15 @@
   .bar { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; margin: 4px 0; }
   .bar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
 
+  .pkline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .pkline .s { flex: 1 1 100%; }
+  .pksearch { width: 100%; margin-bottom: 8px; }
+  .pkbtns { gap: 8px; margin-bottom: 6px; }
+  .pklist { max-height: 40vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; }
+  .pk { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .pk[hidden] { display: none; }
+  .pk:last-child { border-bottom: 0; }
+  .pk input { width: 20px; height: 20px; flex: none; }
   .hj { color: var(--primary); font-size: 1.05em; }
   .card.item .no { color: var(--muted); font-weight: 700; }
   .brand { display: flex; align-items: center; gap: 2px; }
@@ -241,7 +250,7 @@
   function newStock() { return { data: null, at: 0, loading: false, error: '', offline: false, view: 'cek', openW: {} }; }
   function newEst() { return { data: null, at: 0, loading: false, error: '', offline: false, filter: 'open', sub: 'prod', s: newSEst() }; }
   var state = { stock: newStock(), est: newEst(), tab: 'sales', month: ym(new Date()), data: null, sig: '', error: null, busy: false,
-                offlineAt: 0, loadedAt: 0, pending: null, onPending: null, openProducts: false, openPrice: false, kind: 'all' };
+                offlineAt: 0, loadedAt: 0, pending: null, onPending: null, openProducts: false, openPrice: false, kind: 'all', dlProducts: null };
   var installEvt = null;
   var seq = 0;          // setiap pemuatan baru membuat balasan pemuatan lama diabaikan
   var inflight = 0;
@@ -1192,19 +1201,64 @@
     }
     return '<div class="card"><div class="t">Jenis penjualan</div>' + row('baru') + row('biasa') + '</div>';
   }
+  /* ------------------------------------------------------------ pilih beberapa produk (centang) */
+  /** items: [{key,label}]; selected: array key atau null (= semua). onDone(arrayKey | null) null bila semua dicentang. */
+  function pickProducts(title, items, selected, onDone) {
+    var sel = Object.create(null);
+    (selected || items.map(function (i) { return i.key; })).forEach(function (k) { sel[k] = true; });
+    var body = '<input id="pksearch" class="pksearch" placeholder="Cari produk…" autocomplete="off">' +
+      '<div class="row pkbtns"><button type="button" class="btn ghost small" id="pkall">Pilih semua</button>' +
+      '<button type="button" class="btn ghost small" id="pknone">Kosongkan</button></div>' +
+      '<div class="pklist">' + items.map(function (i) {
+        return '<label class="pk" data-l="' + esc(i.label.toLowerCase()) + '"><input type="checkbox" value="' + esc(i.key) + '"' + (sel[i.key] ? ' checked' : '') + '><span>' + esc(i.label) + '</span></label>';
+      }).join('') + '</div><div class="s" id="pkcount"></div>';
+    var form = openModal(title, body, function (f) {
+      var keys = [];
+      Array.prototype.forEach.call(f.querySelectorAll('.pk input'), function (c) { if (c.checked) keys.push(c.value); });
+      if (!keys.length) return 'Pilih minimal satu produk.';
+      onDone(keys.length === items.length ? null : keys);
+    }, 'Terapkan', function () { render(); return Promise.resolve(); });
+    function count() {
+      var n = form.querySelectorAll('.pk input:checked').length;
+      $('pkcount').textContent = n + ' dari ' + items.length + ' produk dipilih';
+    }
+    form.addEventListener('change', count);
+    $('pkall').onclick = function () { Array.prototype.forEach.call(form.querySelectorAll('.pk input'), function (c) { c.checked = true; }); count(); };
+    $('pknone').onclick = function () { Array.prototype.forEach.call(form.querySelectorAll('.pk input'), function (c) { c.checked = false; }); count(); };
+    $('pksearch').addEventListener('input', function () {
+      var q = this.value.trim().toLowerCase();
+      Array.prototype.forEach.call(form.querySelectorAll('.pk'), function (l) { l.hidden = q !== '' && l.getAttribute('data-l').indexOf(q) < 0; });
+    });
+    form.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+    count();
+  }
+  function recapProductNames() {
+    var m = Object.create(null);
+    (state.data.products || []).forEach(function (p) { m[p.name] = true; });
+    state.data.notas.forEach(function (n) { n.items.forEach(function (l) { m[l.product] = true; }); });
+    return Object.keys(m).sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+  }
+  function dlProductLine() {
+    var sel = state.dlProducts;
+    return sel && sel.length ? sel.length + ' produk dipilih: ' + sel.join(', ') : 'Semua produk';
+  }
+
   /* ------------------------------------------------------------ harga jadi (harga setelah diskon + PPN) */
   // Pengaturan tersimpan di perangkat ini: diskon dan PPN umum, serta pengecualian per produk (kosong = ikut umum).
   function readPriceCfg() {
     var c = null;
     try { c = JSON.parse(localStorage.getItem(PRICE_KEY) || 'null'); } catch (e) { c = null; }
     c = c && typeof c === 'object' ? c : {};
-    return { disc: isFinite(c.disc) ? +c.disc : 0, tax: isFinite(c.tax) ? +c.tax : 11, over: c.over && typeof c.over === 'object' ? c.over : {} };
+    return { disc: isFinite(c.disc) ? +c.disc : 0, tax: isFinite(c.tax) ? +c.tax : 11, over: c.over && typeof c.over === 'object' ? c.over : {},
+             sel: Array.isArray(c.sel) && c.sel.length ? c.sel : null };   // null = semua produk
   }
   function writePriceCfg(c) { try { localStorage.setItem(PRICE_KEY, JSON.stringify(c)); } catch (e) { /* abaikan */ } }
   /** Satu baris per produk: harga, harga setelah diskon, harga jadi (setelah diskon + PPN). */
   function priceRows() {
     var c = readPriceCfg();
-    return ((state.data && state.data.products) || []).map(function (p) {
+    var chosen = c.sel ? Object.create(null) : null;
+    if (chosen) c.sel.forEach(function (k) { chosen[k] = true; });
+    return ((state.data && state.data.products) || []).filter(function (p) { return !chosen || chosen[p.id]; }).map(function (p) {
       var o = c.over[p.id] || {};
       var disc = o.disc != null ? o.disc : c.disc, tax = o.tax != null ? o.tax : c.tax;
       var r = calc(1, p.price, disc, tax);
@@ -1233,6 +1287,8 @@
     var c = readPriceCfg();
     return '<div class="card"><div class="t">Pengaturan umum</div>' +
       '<div class="s">Berlaku untuk semua produk. Ketuk produk untuk diskon/PPN khusus produk itu. Disimpan di perangkat ini.</div>' +
+      '<div class="pkline"><span class="s">Produk ditampilkan: <b>' + (c.sel ? priceRows().length + ' dari ' + (state.data.products || []).length + ' produk' : 'Semua produk') + '</b></span>' +
+      '<button type="button" class="btn ghost small" data-act="price-pick">Pilih produk</button></div>' +
       '<div class="row"><label>Diskon (%)<input id="pdisc" data-price-set="disc" inputmode="decimal" autocomplete="off" value="' + fmtPct(c.disc) + '"></label>' +
       '<label>PPN (%)<input id="ptax" data-price-set="tax" inputmode="decimal" autocomplete="off" value="' + fmtPct(c.tax) + '"></label></div></div>' +
       priceDl() + '<h3>Harga Jadi (' + priceRows().length + ' produk)</h3>' + priceTable();
@@ -1294,6 +1350,9 @@
     var dl = d.notas.length
       ? '<div class="card dl"><div class="t">Unduh rekap per outlet</div>' +
         '<div class="s">' + esc(monthLabel(state.month)) + ' · tiap outlet satu tabel (satu sheet di Excel, satu halaman di PDF)</div>' +
+        '<div class="pkline"><span class="s">Produk di file: <b>' + esc(dlProductLine()) + '</b></span>' +
+        '<button type="button" class="btn ghost small" data-act="dl-pick">Pilih produk</button>' +
+        (state.dlProducts ? '<button type="button" class="btn ghost small" data-act="dl-all">Semua</button>' : '') + '</div>' +
         '<div class="row"><button type="button" class="btn" data-act="dl-xlsx">Excel (.xlsx)</button>' +
         '<button type="button" class="btn" data-act="dl-pdf">PDF</button></div></div>'
       : '';
@@ -2058,14 +2117,18 @@
   /** Data tabel untuk file: satu entri per outlet (atau hanya satu outlet), baris produk urut tanggal. */
   function buildExportModel(only) {
     var d = { notas: vnotas() };
+    var pickedSet = null;
+    if (state.dlProducts && state.dlProducts.length) { pickedSet = Object.create(null); state.dlProducts.forEach(function (k) { pickedSet[k] = true; }); }
     var byOutlet = Object.create(null);
     var order = [];
     d.notas.slice().reverse().forEach(function (n) {       // lama -> baru
       if (only && n.outlet !== only) return;
+      var items = n.items.filter(function (l) { return !pickedSet || pickedSet[l.product]; });
+      if (!items.length) return;                        // nota tanpa produk terpilih tidak ikut
       var o = byOutlet[n.outlet];
       if (!o) { o = byOutlet[n.outlet] = { name: n.outlet, transactions: 0, qty: 0, sub: 0, disc: 0, tax: 0, total: 0, invDone: 0, invPending: 0, rows: [] }; order.push(o); }
       o.transactions++;
-      n.items.forEach(function (l) {
+      items.forEach(function (l) {
         var c = calc(l.qty, l.price, l.disc || 0, l.tax || 0);
         o.rows.push({ date: n.date, dateLabel: fmtDate(n.date), product: l.product, qty: l.qty, price: l.price,
           disc: l.disc || 0, tax: l.tax || 0, sub: c.sub, discAmt: c.discAmt, taxAmt: c.taxAmt, total: c.total, note: n.note || '',
@@ -2079,6 +2142,7 @@
     order.forEach(function (o) { Object.keys(g).forEach(function (k) { g[k] += o[k]; }); });
     return {
       monthLabel: monthLabel(state.month), owner: owner(), kindLabel: state.kind === 'all' ? '' : KIND_LABEL[state.kind],
+      productLabel: pickedSet ? (state.dlProducts.length > 4 ? state.dlProducts.slice(0, 4).join(', ') + ' +' + (state.dlProducts.length - 4) + ' lainnya' : state.dlProducts.join(', ')) : '',
       printedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
       outlets: order, grand: g
     };
@@ -2135,10 +2199,10 @@
   function exportRecap(kind, only) {
     if (!state.data || exporting) return Promise.resolve();
     var model = buildExportModel(only);
-    if (!model.outlets.length) { toast('Belum ada penjualan di bulan ini.'); return Promise.resolve(); }
+    if (!model.outlets.length) { toast(state.dlProducts ? 'Tidak ada penjualan untuk produk yang dipilih.' : 'Belum ada penjualan di bulan ini.'); return Promise.resolve(); }
     exporting = true;
     toast(kind === 'pdf' ? 'Menyiapkan PDF…' : 'Menyiapkan Excel…');
-    var name = 'Rekap-' + (state.kind === 'all' ? '' : KIND_LABEL[state.kind].replace(' ', '') + '-') + (only ? safeName(only) : 'Outlet') + '-' + state.month + (kind === 'pdf' ? '.pdf' : '.xlsx');
+    var name = 'Rekap-' + (state.kind === 'all' ? '' : KIND_LABEL[state.kind].replace(' ', '') + '-') + (state.dlProducts ? 'ProdukPilihan-' : '') + (only ? safeName(only) : 'Outlet') + '-' + state.month + (kind === 'pdf' ? '.pdf' : '.xlsx');
     return loadExport(kind).then(function () {
       return kind === 'pdf' ? window.RSExport.pdf(model) : window.RSExport.xlsx(model);
     }).then(function (blob) {
@@ -2237,6 +2301,16 @@
       reload();
     } else if (act === 'retry') { reload(); }
     else if (act === 'dl-xlsx' || act === 'dl-pdf') { exportRecap(act === 'dl-pdf' ? 'pdf' : 'xlsx', null); }
+    else if (act === 'dl-pick') {
+      pickProducts('Produk di file unduhan', recapProductNames().map(function (n) { return { key: n, label: n }; }), state.dlProducts, function (keys) { state.dlProducts = keys; });
+    }
+    else if (act === 'dl-all') { state.dlProducts = null; render(); }
+    else if (act === 'price-pick') {
+      var pc = readPriceCfg();
+      pickProducts('Produk di Harga Jadi', (state.data.products || []).map(function (p) { return { key: p.id, label: p.name }; }), pc.sel, function (keys) {
+        var c2 = readPriceCfg(); if (keys) c2.sel = keys; else delete c2.sel; writePriceCfg(c2);
+      });
+    }
     else if (act === 'toggle-price') { state.openPrice = !state.openPrice; render(); }
     else if (act === 'edit-price') { priceForm(id); }
     else if (act === 'price-xlsx' || act === 'price-pdf') { exportPrice(act === 'price-pdf' ? 'pdf' : 'xlsx'); }
