@@ -73,7 +73,7 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   // gaya sel (indeks di cellXfs pada styles.xml)
-  var S = { title: 1, muted: 2, head: 3, text: 4, int: 5, date: 6, gen: 7, totLabel: 8, totInt: 9, totBlank: 10 };
+  var S = { title: 1, muted: 2, head: 3, text: 4, int: 5, date: 6, gen: 7, totLabel: 8, totInt: 9, totBlank: 10, hOrange: 11, hGreen: 12, hCyan: 13, hGray: 14 };
 
   function cs(ref, text, s) { return '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + xe(text) + '</t></is></c>'; }
   function cn(ref, n, s) { return '<c r="' + ref + '" s="' + s + '"><v>' + num(n) + '</v></c>'; }
@@ -84,7 +84,7 @@
     return Math.round(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) / 86400000) + 25569;
   }
 
-  function sheetXml(rows, widths, freezeAfterRow) {
+  function sheetXml(rows, widths, freezeAfterRow, merges) {
     var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
@@ -94,7 +94,7 @@
       widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') +
       '</cols><sheetData>' +
       rows.map(function (r, i) { return r ? '<row r="' + (i + 1) + '">' + r.join('') + '</row>' : ''; }).join('') +
-      '</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>' +
+      '</sheetData>' + (merges && merges.length ? '<mergeCells count="' + merges.length + '">' + merges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') + '</mergeCells>' : '') + '<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>' +
       '<pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/></worksheet>';
     return xml;
   }
@@ -108,14 +108,18 @@
     '<font><b/><sz val="11"/><name val="Calibri"/></font>' +
     '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>' +
     '<font><i/><sz val="10"/><color rgb="FF667085"/><name val="Calibri"/></font></fonts>' +
-    '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
     '<fill><patternFill patternType="solid"><fgColor rgb="FF1A73E8"/><bgColor indexed="64"/></patternFill></fill>' +
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFE8F0FE"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE8F0FE"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFA64D"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF8EDB6B"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF7FE3F0"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFC9CDD4"/><bgColor indexed="64"/></patternFill></fill></fills>' +
     '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
     '<border><left style="thin"><color rgb="FFBFC7D5"/></left><right style="thin"><color rgb="FFBFC7D5"/></right>' +
     '<top style="thin"><color rgb="FFBFC7D5"/></top><bottom style="thin"><color rgb="FFBFC7D5"/></bottom><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="11">' +
+    '<cellXfs count="15">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
     '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
@@ -127,6 +131,10 @@
     '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>' +
     '<xf numFmtId="3" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>' +
     '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>' +
+    '<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="2" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="2" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
     '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   function sheetName(raw, used) {
@@ -577,5 +585,123 @@
     return doc.output('blob');
   }
 
-  global.RSExport = { xlsx: xlsx, pdf: pdf, xlsxEst: xlsxEst, pdfEst: pdfEst, xlsxSEst: xlsxSEst, pdfSEst: pdfSEst, xlsxPrice: xlsxPrice, pdfPrice: pdfPrice };
+
+  /* ------------------------------------------------------------------ CEK STOK (tata letak seperti form stok outlet) */
+  var UNITS = ['Box/Fls', 'Strip', 'Tab'];
+  var GFILL = [S.hGreen, S.hCyan];
+  function stockMeta(m, o) {
+    return 'Tanggal cek: ' + o.dateLabel + (m.owner ? '   |   Sales: ' + m.owner : '') + '   |   ' + m.scope + '   |   Dibuat: ' + m.printedAt;
+  }
+  function stockSheet(m, o) {
+    var G = o.gudangs.length, rows = [], merges = [];
+    var lastCol = 2 + G * 3 + 3;                                 // kolom terakhir (1-based) = total
+    rows[0] = [cs('A1', 'Cek Stok - ' + o.name, S.title)];
+    rows[1] = [cs('A2', stockMeta(m, o), S.muted)];
+    var r4 = [cs('A4', 'No', S.hOrange), cs('B4', 'Produk', S.hOrange)], r5 = [cb('A5', S.hOrange), cb('B5', S.hOrange)], r6 = [cb('A6', S.hOrange), cb('B6', S.hOrange)];
+    merges.push('A4:A6', 'B4:B6');
+    function group(i0, label, style) {
+      var c0 = colName(i0), c2 = colName(i0 + 2);
+      r4.push(cs(c0 + '4', label, style), cb(colName(i0 + 1) + '4', style), cb(c2 + '4', style));
+      r5.push(cs(c0 + '5', 'Unit', style), cb(colName(i0 + 1) + '5', style), cb(c2 + '5', style));
+      UNITS.forEach(function (u, k) { r6.push(cs(colName(i0 + k) + '6', u, style)); });
+      merges.push(c0 + '4:' + c2 + '4', c0 + '5:' + c2 + '5');
+    }
+    o.gudangs.forEach(function (g, i) { group(2 + i * 3, g, GFILL[i % 2]); });
+    group(2 + G * 3, 'Total Stock', S.hGray);
+    rows[3] = r4; rows[4] = r5; rows[5] = r6;
+    var r = 7;
+    o.products.forEach(function (p, i) {
+      var n = String(r), row = [cn('A' + n, i + 1, S.int), cs('B' + n, p.name, S.text)];
+      p.cells.forEach(function (c, gi) {
+        UNITS.forEach(function (u, k) {
+          var ref = colName(2 + gi * 3 + k) + n;
+          row.push(c ? cn(ref, c[k], S.int) : cb(ref, S.text));
+        });
+      });
+      UNITS.forEach(function (u, k) {
+        var refs = o.gudangs.map(function (g, gi) { return colName(2 + gi * 3 + k) + n; });
+        var tot = p.cells.reduce(function (a, c) { return a + (c ? c[k] : 0); }, 0);
+        row.push(cf(colName(2 + G * 3 + k) + n, 'SUM(' + refs.join(',') + ')', tot, S.int));
+      });
+      rows[r - 1] = row; r++;
+    });
+    var t = String(r), tr = [cs('A' + t, 'Total', S.totLabel), cb('B' + t, S.totBlank)];
+    for (var ci = 2; ci < lastCol; ci++) {
+      var cl = colName(ci), k = ci % 3 === 2 ? 0 : 0;
+      var v = 0;
+      o.products.forEach(function (p) {
+        var rel = ci - 2, c = rel < G * 3 ? p.cells[Math.floor(rel / 3)] : null;
+        if (rel < G * 3) { if (c) v += c[rel % 3]; }
+        else v += p.cells.reduce(function (a, cc) { return a + (cc ? cc[rel - G * 3] : 0); }, 0);
+      });
+      tr.push(cf(cl + t, 'SUM(' + cl + '7:' + cl + (r - 1) + ')', v, S.totInt));
+    }
+    rows[r - 1] = tr;
+    var widths = [6, 38];
+    for (var w = 0; w < G * 3 + 3; w++) widths.push(10);
+    return sheetXml(rows, widths, 6, merges);
+  }
+  function xlsxStock(m) {
+    if (!m || m.v !== 1) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    var used = Object.create(null);
+    return book(m.outlets.map(function (o) { return { name: sheetName(o.name, used), xml: stockSheet(m, o) }; }));
+  }
+  function pdfStock(m) {
+    if (!m || m.v !== 1) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    var jsPDF = global.jspdf && global.jspdf.jsPDF;
+    if (!jsPDF) throw new Error('Pustaka PDF belum termuat.');
+    var doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    if (typeof doc.autoTable !== 'function') throw new Error('Pustaka tabel PDF belum termuat.');
+    var W = doc.internal.pageSize.getWidth(), M = 12, H = doc.internal.pageSize.getHeight();
+    var FILL = { orange: [255, 166, 77], green: [142, 219, 107], cyan: [127, 227, 240], gray: [201, 205, 212] };
+    m.outlets.forEach(function (o, idx) {
+      if (idx) doc.addPage();
+      var G = o.gudangs.length;
+      doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+      doc.text('Cek Stok - ' + o.name, M, 14);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(100);
+      doc.text(doc.splitTextToSize(stockMeta(m, o), W - 2 * M), M, 19);
+      function hc(text, fill, extra) { return Object.assign({ content: text, styles: { fillColor: FILL[fill], textColor: 20, fontStyle: 'bold', halign: 'center', valign: 'middle' } }, extra || {}); }
+      var h1 = [hc('No', 'orange', { rowSpan: 3 }), hc('Produk', 'orange', { rowSpan: 3 })], h2 = [], h3 = [];
+      o.gudangs.forEach(function (g, i) {
+        var f = i % 2 ? 'cyan' : 'green';
+        h1.push(hc(g, f, { colSpan: 3 })); h2.push(hc('Unit', f, { colSpan: 3 }));
+        UNITS.forEach(function (u) { h3.push(hc(u, f)); });
+      });
+      h1.push(hc('Total Stock', 'gray', { colSpan: 3 })); h2.push(hc('Unit', 'gray', { colSpan: 3 }));
+      UNITS.forEach(function (u) { h3.push(hc(u, 'gray')); });
+      var body = o.products.map(function (p, i) {
+        var row = [String(i + 1), p.name];
+        p.cells.forEach(function (c) { UNITS.forEach(function (u, k) { row.push(c ? fmt(c[k]) : ''); }); });
+        UNITS.forEach(function (u, k) { row.push(fmt(p.cells.reduce(function (a, c) { return a + (c ? c[k] : 0); }, 0))); });
+        return row;
+      });
+      var foot = ['', 'Total'];
+      for (var rel = 0; rel < G * 3 + 3; rel++) {
+        var v = 0;
+        o.products.forEach(function (p) {
+          if (rel < G * 3) { var c = p.cells[Math.floor(rel / 3)]; if (c) v += c[rel % 3]; }
+          else v += p.cells.reduce(function (a, cc) { return a + (cc ? cc[rel - G * 3] : 0); }, 0);
+        });
+        foot.push({ content: fmt(v), styles: { halign: 'right' } });
+      }
+      var cols = { 0: { halign: 'center', cellWidth: 9 } };
+      for (var ci = 2; ci < 2 + G * 3 + 3; ci++) cols[ci] = { halign: 'right' };
+      doc.autoTable({
+        startY: 25, theme: 'grid', margin: { left: M, right: M, bottom: 14 },
+        styles: { font: 'helvetica', fontSize: G > 3 ? 7 : 8.5, cellPadding: 1.4, lineColor: [191, 199, 213], lineWidth: 0.2, textColor: 20 },
+        footStyles: { fillColor: [232, 240, 254], textColor: 20, fontStyle: 'bold' },
+        showHead: 'everyPage', head: [h1, h2, h3], body: body, foot: [foot], columnStyles: cols
+      });
+    });
+    var pages = doc.getNumberOfPages();
+    for (var i = 1; i <= pages; i++) {
+      doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130);
+      doc.text('Rekap Sales - Cek Stok', M, H - 7);
+      doc.text('Halaman ' + i + ' dari ' + pages, W - M, H - 7, { align: 'right' });
+    }
+    return doc.output('blob');
+  }
+
+  global.RSExport = { xlsx: xlsx, pdf: pdf, xlsxEst: xlsxEst, pdfEst: pdfEst, xlsxSEst: xlsxSEst, pdfSEst: pdfSEst, xlsxPrice: xlsxPrice, pdfPrice: pdfPrice, xlsxStock: xlsxStock, pdfStock: pdfStock };
 })(window);

@@ -77,6 +77,13 @@
   .invbtn .grow { flex: 1; } .invbtn small { display: block; color: var(--muted); font-size: 12px; }
   .sechead.flat { border: 0; background: none; padding: 0; margin: 0; width: 100%; }
   .gv { margin-top: 8px; } .gh { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 2px; }
+  .grow2 { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+  .grow2 input { flex: 1; }
+  .sp { padding: 10px 12px; margin: 8px 0; }
+  .sp .top { align-items: baseline; }
+  .sg { display: grid; grid-template-columns: minmax(64px, 1.1fr) repeat(3, minmax(0, 1fr)); gap: 6px; align-items: center; margin-top: 6px; }
+  .sg .gl { font-size: 13px; color: var(--muted); }
+  .sg input { padding: 8px 6px; text-align: center; min-width: 0; }
   .gblock { border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
   .wout { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
   .wout .side { display: flex; align-items: center; gap: 6px; }
@@ -1421,21 +1428,36 @@
     for (var i = 0; i < l.length; i++) if (l[i].check === id) return l[i];
     return null;
   }
-  function checkTotal(c) { return c.items.reduce(function (n, i) { return n + i.qty; }, 0); }
+  /* ---- satuan stok: Box/Fls, Strip, Tab (kolom Qty di Sheet = Box/Fls) ---- */
+  var UNIT_NAMES = ['Box/Fls', 'Strip', 'Tab'];
+  function iu(i) { return [i.qty || 0, i.strip || 0, i.tab || 0]; }
+  function addU(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function unitStr(t, sign) {
+    var parts = [];
+    t.forEach(function (n, k) {
+      if (n) parts.push((sign && n > 0 ? '+' : '') + n.toLocaleString('id-ID') + ' ' + UNIT_NAMES[k]);
+    });
+    return parts.length ? parts.join(' · ') : '0';
+  }
+  function checkTotals(c) { return c.items.reduce(function (t, i) { return addU(t, iu(i)); }, [0, 0, 0]); }
   function groupGudang(items) {
     var by = Object.create(null), out = [];
     items.forEach(function (i) {
-      var g = by[i.gudang] || (by[i.gudang] = { name: i.gudang, qty: 0, rows: [] });
+      var g = by[i.gudang] || (by[i.gudang] = { name: i.gudang, tot: [0, 0, 0], rows: [] });
       if (!g.rows.length) out.push(g);
-      g.rows.push(i); g.qty += i.qty;
+      g.rows.push(i); g.tot = addU(g.tot, iu(i));
     });
     return out;
   }
   function gudangHtml(items) {
     return groupGudang(items).map(function (g) {
-      return '<div class="gv"><div class="gh"><b>' + esc(g.name) + '</b><span>' + g.qty.toLocaleString('id-ID') + '</span></div><ul class="lines">' +
-        g.rows.map(function (r) { return '<li><span>' + esc(r.product) + '</span><span><b>' + r.qty.toLocaleString('id-ID') + '</b></span></li>'; }).join('') + '</ul></div>';
+      return '<div class="gv"><div class="gh"><b>' + esc(g.name) + '</b><span>' + esc(unitStr(g.tot)) + '</span></div><ul class="lines">' +
+        g.rows.map(function (r) { return '<li><span>' + esc(r.product) + '</span><span><b>' + esc(unitStr(iu(r))) + '</b></span></li>'; }).join('') + '</ul></div>';
     }).join('');
+  }
+  function stockList(outlet) {
+    var l = state.stock.data && state.stock.data.lists ? state.stock.data.lists[outlet] : null;
+    return l && l.gudangs.length && l.products.length ? l : null;
   }
 
   /**
@@ -1466,21 +1488,58 @@
         var o = w.byOutlet[nm];
         var prev = null;
         for (var j = o.latest._i + 1; j < checks.length; j++) if (checks[j].outlet === nm) { prev = checks[j]; break; }
-        var total = checkTotal(o.latest);
-        return { name: nm, count: o.count, latest: o.latest, total: total, prev: prev, delta: prev ? total - checkTotal(prev) : null };
+        var total = checkTotals(o.latest), ptot = prev ? checkTotals(prev) : null;
+        return { name: nm, count: o.count, latest: o.latest, total: total, prev: prev,
+          delta: ptot ? [total[0] - ptot[0], total[1] - ptot[1], total[2] - ptot[2]] : null };
       }).sort(function (a, b) { return a.name.localeCompare(b.name, 'id'); });
       var prod = Object.create(null), plist = [];
       outlets.forEach(function (o) {
         o.latest.items.forEach(function (i) {
-          var p = prod[i.product] || (prod[i.product] = { name: i.product, qty: 0 });
-          if (!p.qty && plist.indexOf(p) < 0) plist.push(p);
-          p.qty += i.qty;
+          var p = prod[i.product] || (prod[i.product] = { name: i.product, tot: [0, 0, 0] });
+          if (plist.indexOf(p) < 0) plist.push(p);
+          p.tot = addU(p.tot, iu(i));
         });
       });
       plist.sort(function (a, b) { return a.name.localeCompare(b.name, 'id'); });
       return { start: w.start, end: w.end, checks: w.checks, outlets: outlets, products: plist,
-        total: outlets.reduce(function (n, o) { return n + o.total; }, 0) };
+        total: outlets.reduce(function (t, o) { return addU(t, o.total); }, [0, 0, 0]) };
     });
+  }
+
+  /** Data tabel untuk file stok: satu outlet = satu sheet/halaman, produk urut daftar tetap outlet itu. */
+  function buildStockModel(checks, scope) {
+    var outlets = checks.map(function (c) {
+      var l = stockList(c.outlet);
+      var gudangs = l ? l.gudangs.slice() : [], prods = l ? l.products.slice() : [];
+      c.items.forEach(function (i) {
+        if (gudangs.indexOf(i.gudang) < 0) gudangs.push(i.gudang);
+        if (prods.indexOf(i.product) < 0) prods.push(i.product);
+      });
+      var map = Object.create(null);
+      c.items.forEach(function (i) { map[i.gudang + '\u0001' + i.product] = iu(i); });
+      return { name: c.outlet, dateLabel: fmtDate(c.date), gudangs: gudangs,
+        products: prods.map(function (p) { return { name: p, cells: gudangs.map(function (g) { return map[g + '\u0001' + p] || null; }) }; }) };
+    }).sort(function (a, b) { return a.name.localeCompare(b.name, 'id'); });
+    return { v: 1, owner: owner(), scope: scope, outlets: outlets,
+      printedAt: new Date().toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) };
+  }
+  function latestChecks() {
+    var seen = Object.create(null), out = [];
+    (state.stock.data ? state.stock.data.checks : []).forEach(function (c) { if (!seen[c.outlet]) { seen[c.outlet] = true; out.push(c); } });
+    return out;
+  }
+  function exportStock(kind, checks, scope, tag) {
+    if (exporting) return Promise.resolve();
+    if (!checks.length) { toast('Belum ada cek stok untuk diunduh.'); return Promise.resolve(); }
+    var model = buildStockModel(checks, scope);
+    exporting = true;
+    toast(kind === 'pdf' ? 'Menyiapkan PDF…' : 'Menyiapkan Excel…');
+    var name = 'Cek-Stok-' + tag + (kind === 'pdf' ? '.pdf' : '.xlsx');
+    return loadExport(kind).then(function () {
+      return kind === 'pdf' ? window.RSExport.pdfStock(model) : window.RSExport.xlsxStock(model);
+    }).then(function (blob) { saveBlob(blob, name); toast('File diunduh: ' + name); })
+      .catch(function (err) { toast('Gagal membuat file: ' + err.message); })
+      .then(function () { exporting = false; });
   }
 
   function viewStock() {
@@ -1497,170 +1556,216 @@
       : '';
     h += '<div class="chips" role="group" aria-label="Tampilan stok">' +
       '<button type="button" class="chip" data-act="st-view" data-v="cek" aria-pressed="' + (s.view === 'cek') + '">Cek Stok</button>' +
-      '<button type="button" class="chip" data-act="st-view" data-v="minggu" aria-pressed="' + (s.view === 'minggu') + '">Rekap Mingguan</button></div>';
-    if (!checks.length) return h + '<div class="empty">Belum ada cek stok.<br>Tekan + lalu pilih outlet, gudang, produk, dan qty.</div>';
+      '<button type="button" class="chip" data-act="st-view" data-v="minggu" aria-pressed="' + (s.view === 'minggu') + '">Rekap Mingguan</button>' +
+      '<button type="button" class="chip" data-act="st-view" data-v="daftar" aria-pressed="' + (s.view === 'daftar') + '">Daftar Outlet</button></div>';
+
+    if (s.view === 'daftar') {
+      var outs = state.data ? state.data.outlets : [];
+      if (!outs.length) return h + '<div class="empty">Belum ada outlet.<br>Tambahkan outlet di menu ☰ &gt; Outlet.</div>';
+      return h + '<div class="hint-sm">Tentukan sekali per outlet: nama gudang dan produknya. Saat cek stok tinggal isi qty (Box/Fls, Strip, Tab).</div>' +
+        outs.map(function (o) {
+          var l = stockList(o.name);
+          return '<div class="card item" data-act="st-list" data-name="' + esc(o.name) + '" role="button" tabindex="0"><div class="grow"><div class="t">' + esc(o.name) + '</div>' +
+            '<div class="s">' + (l ? l.products.length + ' produk · ' + esc(l.gudangs.join(', ')) : 'Belum ada daftar · ketuk untuk mengatur') + '</div></div>' +
+            '<span class="chev">▸</span></div>';
+        }).join('');
+    }
+    if (!checks.length) return h + '<div class="empty">Belum ada cek stok.<br>Tekan + lalu pilih outlet dan isi qty.</div>';
 
     if (s.view === 'minggu') {
       return h + stockWeeks(checks).map(function (w) {
         var open = !!s.openW[w.start];
         var head = '<button type="button" class="sechead flat" data-act="st-wopen" data-w="' + esc(w.start) + '" aria-expanded="' + open + '">' +
-          '<span>' + esc(fmtDate(w.start)) + ' – ' + esc(fmtDate(w.end)) + '<small>' + w.checks + ' pengecekan · ' + w.outlets.length + ' outlet · total ' +
-          w.total.toLocaleString('id-ID') + '</small></span><span class="chev">' + (open ? '▾' : '▸') + '</span></button>';
+          '<span>' + esc(fmtDate(w.start)) + ' – ' + esc(fmtDate(w.end)) + '<small>' + w.checks + ' pengecekan · ' + w.outlets.length + ' outlet · ' +
+          esc(unitStr(w.total)) + '</small></span><span class="chev">' + (open ? '▾' : '▸') + '</span></button>';
         if (!open) return '<div class="card">' + head + '</div>';
         return '<div class="card">' + head +
+          '<div class="row" style="margin:8px 0"><button type="button" class="btn ghost small" data-act="st-wdl" data-f="xlsx" data-w="' + esc(w.start) + '">Unduh Excel</button>' +
+          '<button type="button" class="btn ghost small" data-act="st-wdl" data-f="pdf" data-w="' + esc(w.start) + '">Unduh PDF</button></div>' +
           w.outlets.map(function (o) {
+            var dsum = o.delta ? o.delta[0] + o.delta[1] + o.delta[2] : 0;
             var d = o.delta === null ? '<span class="bd">Cek pertama</span>' :
-              '<span class="bd ' + (o.delta < 0 ? 'due' : o.delta > 0 ? 'ok' : '') + '">' + (o.delta > 0 ? '▲ +' : o.delta < 0 ? '▼ ' : '= ') + o.delta.toLocaleString('id-ID') + '</span>';
+              '<span class="bd ' + (dsum < 0 ? 'due' : dsum > 0 ? 'ok' : '') + '">' + (dsum === 0 ? '= tetap' : (dsum > 0 ? '▲ ' : '▼ ') + esc(unitStr(o.delta, true))) + '</span>';
             return '<div class="wout"><div class="top"><div><div class="t">' + esc(o.name) + '</div><div class="s">dicek ' + o.count + '× · terakhir ' + esc(fmtDate(o.latest.date)) +
-              (o.prev ? ' · vs ' + esc(fmtDate(o.prev.date)) : '') + '</div></div><div class="side"><b>' + o.total.toLocaleString('id-ID') + '</b> ' + d + '</div></div>' +
+              (o.prev ? ' · vs ' + esc(fmtDate(o.prev.date)) : '') + '</div></div><div class="side"><b>' + esc(unitStr(o.total)) + '</b> ' + d + '</div></div>' +
               gudangHtml(o.latest.items) + '</div>';
           }).join('') +
           '<div class="wout"><div class="t">Total per produk (posisi terakhir semua outlet)</div><ul class="lines">' + w.products.map(function (p) {
-            return '<li><span>' + esc(p.name) + '</span><span><b>' + p.qty.toLocaleString('id-ID') + '</b></span></li>';
+            return '<li><span>' + esc(p.name) + '</span><span><b>' + esc(unitStr(p.tot)) + '</b></span></li>';
           }).join('') + '</ul></div></div>';
       }).join('');
     }
-    return h + checks.map(function (c) {
-      return '<div class="card" data-act="st-edit" data-id="' + esc(c.check) + '" role="button" tabindex="0">' +
-        '<div class="top"><div><div class="t">' + esc(c.outlet) + '</div><div class="s">' + esc(fmtDate(c.date)) + ' · total ' + checkTotal(c).toLocaleString('id-ID') + '</div></div>' +
-        '<button class="icon" data-act="st-del" data-id="' + esc(c.check) + '" aria-label="Hapus">🗑</button></div>' + gudangHtml(c.items) + '</div>';
-    }).join('');
+    return h + '<div class="card dl"><div class="t">Unduh posisi stok terakhir</div>' +
+      '<div class="s">Cek terakhir tiap outlet · satu outlet satu sheet (Excel) / halaman (PDF), kolom Box/Fls, Strip, Tab per gudang dan total</div>' +
+      '<div class="row"><button type="button" class="btn" data-act="st-dl" data-f="xlsx">Excel (.xlsx)</button>' +
+      '<button type="button" class="btn" data-act="st-dl" data-f="pdf">PDF</button></div></div>' +
+      checks.map(function (c) {
+        return '<div class="card" data-act="st-edit" data-id="' + esc(c.check) + '" role="button" tabindex="0">' +
+          '<div class="top"><div><div class="t">' + esc(c.outlet) + '</div><div class="s">' + esc(fmtDate(c.date)) + ' · ' + esc(unitStr(checkTotals(c))) + '</div></div>' +
+          '<button class="icon" data-act="st-del" data-id="' + esc(c.check) + '" aria-label="Hapus">🗑</button></div>' + gudangHtml(c.items) + '</div>';
+      }).join('');
   }
 
-  function stockForm(editing) {
+  /* Daftar tetap satu outlet: nama gudang + produk yang dicek. */
+  function stockListForm(outletName, afterSave) {
     var d = state.data;
-    if (!d) { toast('Data produk dan outlet belum termuat.'); return; }
-    if (!needApi(10, 'Stok')) return;
-    if (!editing || typeof editing !== 'object' || !editing.check) editing = null;
-    var s = editing || { date: today(), outlet: '', items: [] };
-    var known = {};
-    if (editing) editing.items.forEach(function (i) { known[i.product] = true; });
-    function lineHtml(p) {
-      return '<div class="line"><div class="lhead"><b class="ln">Produk</b><button type="button" class="icon x" aria-label="Hapus baris">✕</button></div>' +
-        '<div class="cbw"><label>Nama produk<input class="lp cbin" autocomplete="off" placeholder="Ketuk untuk memilih produk" value="' + esc(p ? p.product : '') + '"></label><div class="dd" hidden></div></div>' +
-        '<label>Qty<input class="lq" inputmode="numeric" autocomplete="off" value="' + esc(p ? p.qty : '') + '"></label></div>';
+    if (!needApi(13, 'Daftar stok outlet')) return;
+    var cur = stockList(outletName);
+    var gud = cur ? cur.gudangs.slice() : ['Stock Atas', 'Stock Bawah'];
+    var chosen = cur ? cur.products.slice() : [];
+    var rest = d.products.map(function (p) { return p.name; }).filter(function (n) { return chosen.indexOf(n) < 0; });
+    var all = chosen.filter(function (n) { return d.products.some(function (p) { return p.name === n; }); }).concat(rest);
+    var others = Object.keys(state.stock.data.lists || {}).filter(function (n) { return n !== outletName && stockList(n); });
+    function gRow(v) {
+      return '<div class="grow2"><input class="gn2" maxlength="80" autocomplete="off" placeholder="Nama gudang" value="' + esc(v) + '"><button type="button" class="icon xg2" aria-label="Hapus gudang">✕</button></div>';
     }
-    function blockHtml(g) {
-      var rows = g && g.rows.length ? g.rows : [null];
-      return '<div class="gblock"><div class="lhead"><b class="gn">Gudang</b><button type="button" class="icon xg" aria-label="Hapus gudang">✕</button></div>' +
-        '<div class="cbw"><label>Nama gudang<input class="gname cbin" autocomplete="off" placeholder="Pilih atau ketik nama gudang" value="' + esc(g ? g.name : '') + '"></label><div class="dd" hidden></div></div>' +
-        '<div class="glines">' + rows.map(lineHtml).join('') + '</div>' +
-        '<button type="button" class="btn ghost addp" style="padding-left:0">+ Tambah produk</button></div>';
+    var body = '<div class="s">Outlet: <b>' + esc(outletName) + '</b></div>' +
+      (others.length ? '<label>Salin dari outlet lain<select id="copyfrom"><option value="">Pilih outlet…</option>' + others.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</select></label>' : '') +
+      '<div class="t" style="margin-top:8px">Gudang</div><div id="gl">' + gud.map(gRow).join('') + '</div>' +
+      '<button type="button" class="btn ghost small" id="addgud">+ Tambah gudang</button>' +
+      '<div class="t" style="margin-top:12px">Produk yang dicek</div>' +
+      '<input id="pksearch" class="pksearch" placeholder="Cari produk…" autocomplete="off">' +
+      '<div class="row pkbtns"><button type="button" class="btn ghost small" id="pkall">Pilih semua</button><button type="button" class="btn ghost small" id="pknone">Kosongkan</button></div>' +
+      '<div class="pklist">' + all.map(function (n) {
+        return '<label class="pk" data-l="' + esc(n.toLowerCase()) + '"><input type="checkbox" value="' + esc(n) + '"' + (chosen.indexOf(n) >= 0 ? ' checked' : '') + '><span>' + esc(n) + '</span></label>';
+      }).join('') + '</div><div class="s" id="pkcount"></div>';
+    var form = openModal('Daftar Stok Outlet', body, function (f) {
+      var gs = Array.prototype.map.call(f.querySelectorAll('.gn2'), function (i) { return i.value.trim(); }).filter(Boolean);
+      var ps = Array.prototype.map.call(f.querySelectorAll('.pk input:checked'), function (c) { return c.value; });
+      if (!gs.length) return 'Isi minimal satu gudang.';
+      if (!ps.length) return 'Pilih minimal satu produk.';
+      var seen = {};
+      for (var i = 0; i < gs.length; i++) { if (seen[gs[i].toLowerCase()]) return 'Gudang "' + gs[i] + '" ditulis dua kali.'; seen[gs[i].toLowerCase()] = true; }
+      return stockDo('saveStockList', [owner(), outletName, gs, ps]);
+    }, 'Simpan', function () { if (afterSave) afterSave(); else render(); return Promise.resolve(); });
+    var gl = form.querySelector('#gl');
+    function count() { $('pkcount').textContent = form.querySelectorAll('.pk input:checked').length + ' dari ' + all.length + ' produk dipilih'; }
+    function gref() {
+      var rows = gl.querySelectorAll('.grow2');
+      Array.prototype.forEach.call(rows, function (r) { r.querySelector('.xg2').style.visibility = rows.length > 1 ? 'visible' : 'hidden'; });
+      $('addgud').style.display = rows.length >= 6 ? 'none' : '';
     }
-    var body = '<label>Tanggal cek<input type="date" name="date" value="' + esc(s.date) + '"></label>' +
-      '<div class="cbw"><label>Outlet<input name="outlet" class="cbin" autocomplete="off" placeholder="Ketuk untuk memilih outlet" value="' + esc(s.outlet) + '"></label><div class="dd" hidden></div></div>' +
-      (editing ? '' : '<button type="button" class="btn ghost" id="prefill" hidden style="padding-left:0"></button>') +
-      '<div id="gudangs">' + (groupGudang(s.items).map(blockHtml).join('') || blockHtml(null)) + '</div>' +
-      '<button type="button" class="btn ghost" id="addg" style="padding-left:0">+ Tambah gudang</button>';
-    var form = openModal(editing ? 'Ubah Cek Stok' : 'Cek Stok Outlet', body, function (f) {
-      var v = fv(f);
-      var outlet = v.outlet.trim();
-      if (!v.date) return 'Pilih tanggal cek.';
-      if (!byName(d.outlets, outlet) && !(editing && outlet === editing.outlet)) return 'Pilih outlet dari daftar.';
-      var items = [], gseen = {};
-      var blocks = f.querySelectorAll('.gblock');
-      for (var b = 0; b < blocks.length; b++) {
-        var gname = blocks[b].querySelector('.gname').value.trim();
-        var pseen = {}, any = false;
-        var els = blocks[b].querySelectorAll('.line');
-        for (var i = 0; i < els.length; i++) {
-          var product = els[i].querySelector('.lp').value.trim(), qraw = els[i].querySelector('.lq').value;
-          if (!product && !qraw) continue;
-          any = true;
-          var no = 'Gudang ' + (b + 1) + ', produk ' + (i + 1) + ': ';
-          if (!gname) return 'Gudang ' + (b + 1) + ': isi nama gudang.';
-          var pm = byName(d.products, product);
-          if (!product || (!pm && !known[product])) return no + 'pilih produk dari daftar.';
-          var q = parseInt(qraw, 10);
-          if (!(q >= 0)) return no + 'isi qty (0 atau lebih).';
-          var pn = pm ? pm.name : product;
-          if (pseen[pn.toLowerCase()]) return no + 'produk sudah diisi di gudang ini.';
-          pseen[pn.toLowerCase()] = true;
-          items.push({ gudang: gname, product: pn, qty: q });
-        }
-        if (any) {
-          if (gseen[gname.toLowerCase()]) return 'Gudang "' + gname + '" ditulis dua kali. Gabungkan dalam satu gudang.';
-          gseen[gname.toLowerCase()] = true;
+    form.addEventListener('change', function (e) {
+      count();
+      if (e.target.id === 'copyfrom' && e.target.value) {
+        var l = stockList(e.target.value);
+        if (l) {
+          gl.innerHTML = l.gudangs.map(gRow).join(''); gref();
+          Array.prototype.forEach.call(form.querySelectorAll('.pk input'), function (c) { c.checked = l.products.indexOf(c.value) >= 0; });
+          count();
         }
       }
-      if (!items.length) return 'Isi minimal satu produk.';
+    });
+    form.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t.closest('.xg2')) { t.closest('.grow2').remove(); gref(); }
+      else if (t.id === 'addgud') { gl.insertAdjacentHTML('beforeend', gRow('')); gref(); gl.lastElementChild.querySelector('input').focus(); }
+    });
+    $('pkall').onclick = function () { Array.prototype.forEach.call(form.querySelectorAll('.pk input'), function (c) { c.checked = true; }); count(); };
+    $('pknone').onclick = function () { Array.prototype.forEach.call(form.querySelectorAll('.pk input'), function (c) { c.checked = false; }); count(); };
+    $('pksearch').addEventListener('input', function () {
+      var q = this.value.trim().toLowerCase();
+      Array.prototype.forEach.call(form.querySelectorAll('.pk'), function (l) { l.hidden = q !== '' && l.getAttribute('data-l').indexOf(q) < 0; });
+    });
+    form.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+    gref(); count();
+  }
+
+  /* Cek stok: produk dan gudang sudah ditentukan per outlet, tinggal isi qty. */
+  function stockForm(editing, presetOutlet) {
+    var d = state.data;
+    if (!d) { toast('Data produk dan outlet belum termuat.'); return; }
+    if (!needApi(13, 'Cek stok')) return;
+    if (!editing || typeof editing !== 'object' || !editing.check) editing = null;
+    var s = editing || { date: today(), outlet: presetOutlet || '', items: [] };
+    var body = '<label>Tanggal cek<input type="date" name="date" value="' + esc(s.date) + '"></label>' +
+      '<div class="cbw"><label>Outlet<input name="outlet" class="cbin" autocomplete="off" placeholder="Ketuk untuk memilih outlet" value="' + esc(s.outlet) + '"></label><div class="dd" hidden></div></div>' +
+      '<div id="sgrid"></div>';
+    var model = null;                       // {outlet, gudangs, products}
+    var form = openModal(editing ? 'Ubah Cek Stok' : 'Cek Stok Outlet', body, function (f) {
+      var v = fv(f), outlet = v.outlet.trim();
+      if (!v.date) return 'Pilih tanggal cek.';
+      if (!model || model.outlet !== outlet) return 'Pilih outlet dari daftar.';
+      var items = [];
+      var prods = f.querySelectorAll('.sp');
+      for (var i = 0; i < prods.length; i++) {
+        var pr = prods[i].getAttribute('data-p');
+        var rows = prods[i].querySelectorAll('.sg');
+        for (var j = 0; j < rows.length; j++) {
+          var ins = rows[j].querySelectorAll('input'), vals = [], any = false;
+          for (var k = 0; k < 3; k++) { var raw = ins[k].value.trim(); if (raw !== '') any = true; vals.push(raw === '' ? 0 : parseInt(raw, 10)); }
+          if (any) items.push({ gudang: rows[j].getAttribute('data-g'), product: pr, qty: vals[0], strip: vals[1], tab: vals[2] });
+        }
+      }
+      if (!items.length) return 'Isi minimal satu qty.';
       return stockDo('saveStockCheck', [{ check: editing ? editing.check : '', owner: owner(), date: v.date, outlet: outlet, items: items }])
         .then(function () { state.stock.view = 'cek'; });
     }, 'Simpan', function () { return Promise.resolve(); });
 
-    var boxG = form.querySelector('#gudangs');
-    function gudangOptions() {
-      var seen = Object.create(null), out = [], o = form.elements.outlet.value.trim();
-      var cs = state.stock.data ? state.stock.data.checks : [];
-      cs.forEach(function (c) { if (c.outlet === o) c.items.forEach(function (i) { if (!seen[i.gudang]) { seen[i.gudang] = true; out.push(i.gudang); } }); });
-      if (!out.length) cs.forEach(function (c) { c.items.forEach(function (i) { if (!seen[i.gudang]) { seen[i.gudang] = true; out.push(i.gudang); } }); });
-      return out.map(function (g) { return { value: g, sub: '' }; });
-    }
-    function attachLine(el) {
-      combo(el.querySelector('.lp'), function () { return d.products.map(function (p) { return { value: p.name, sub: '' }; }); },
-        { empty: 'Produk tidak ditemukan. Tambahkan dulu di tab Produk.', next: function () { el.querySelector('.lq').focus(); } });
-    }
-    function attachBlock(el) {
-      combo(el.querySelector('.gname'), gudangOptions, { empty: 'Belum ada gudang. Ketik nama gudang.', next: function () { el.querySelector('.lp').focus(); } });
-      Array.prototype.forEach.call(el.querySelectorAll('.line'), attachLine);
-    }
-    function refresh() {
-      var bl = boxG.querySelectorAll('.gblock');
-      Array.prototype.forEach.call(bl, function (el, i) {
-        el.querySelector('.gn').textContent = 'Gudang ' + (i + 1);
-        el.querySelector('.xg').style.visibility = bl.length > 1 ? 'visible' : 'hidden';
-        var ls = el.querySelectorAll('.line');
-        Array.prototype.forEach.call(ls, function (l, j) {
-          l.querySelector('.ln').textContent = 'Produk ' + (j + 1);
-          l.querySelector('.x').style.visibility = ls.length > 1 ? 'visible' : 'hidden';
-        });
-      });
-    }
-    Array.prototype.forEach.call(boxG.querySelectorAll('.gblock'), attachBlock);
-    combo(form.elements.outlet, function () { return d.outlets.map(function (o) { return { value: o.name, sub: o.address || '' }; }); }, {
-      empty: 'Outlet tidak ditemukan. Tambahkan dulu di tab Outlet.',
-      next: function () { var g = boxG.querySelector('.gname'); if (g && !g.value) g.focus(); }
-    });
-    // Cek berikutnya di outlet yang sama biasanya mirip: tawarkan isi dari cek terakhir (qty bisa langsung diubah).
-    var pre = $('prefill');
+    var grid = form.querySelector('#sgrid');
     function lastCheck(outlet) {
       var cs = state.stock.data ? state.stock.data.checks : [];
-      for (var i = 0; i < cs.length; i++) if (cs[i].outlet === outlet) return cs[i];
+      for (var i = 0; i < cs.length; i++) if (cs[i].outlet === outlet && (!editing || cs[i].check !== editing.check)) return cs[i];
       return null;
     }
-    function syncPrefill() {
-      if (!pre) return;
-      var c = lastCheck(form.elements.outlet.value.trim());
-      pre.hidden = !c;
-      if (c) pre.textContent = 'Isi dari cek terakhir (' + fmtDate(c.date) + ')';
-      pre._c = c;
+    function buildGrid(outlet, values) {
+      var l = stockList(outlet);
+      var gudangs = l ? l.gudangs.slice() : [], prods = l ? l.products.slice() : [];
+      var src = editing && editing.outlet === outlet ? editing.items : [];
+      src.forEach(function (i) { if (gudangs.indexOf(i.gudang) < 0) gudangs.push(i.gudang); if (prods.indexOf(i.product) < 0) prods.push(i.product); });
+      if (!gudangs.length || !prods.length) {
+        model = null;
+        grid.innerHTML = '<div class="empty" style="padding:14px">Outlet ini belum punya daftar produk dan gudang.<br><br><button type="button" class="btn" id="setlist">Atur daftar produk</button></div>';
+        return;
+      }
+      model = { outlet: outlet, gudangs: gudangs, products: prods };
+      var map = Object.create(null);
+      (values || src).forEach(function (i) { map[i.gudang + '\u0001' + i.product] = i; });
+      var lastBtn = !editing && lastCheck(outlet) ? '<button type="button" class="btn ghost small" id="fromlast">Isi dari cek terakhir (' + esc(fmtDate(lastCheck(outlet).date)) + ')</button> ' : '';
+      grid.innerHTML = '<div class="row" style="margin:6px 0">' + lastBtn + '<button type="button" class="btn ghost small" id="setlist">Ubah daftar</button></div>' +
+        '<div class="hint-sm">Isi qty saja (kosong = tidak ada). Satuan: Box/Fls · Strip · Tab.</div>' +
+        prods.map(function (p, pi) {
+          return '<div class="sp card" data-p="' + esc(p) + '"><div class="top"><div class="t"><span class="no">' + (pi + 1) + '.</span> ' + esc(p) + '</div><div class="s sptot">Total: 0</div></div>' +
+            gudangs.map(function (g) {
+              var it = map[g + '\u0001' + p];
+              return '<div class="sg" data-g="' + esc(g) + '"><span class="gl">' + esc(g) + '</span>' +
+                [it ? it.qty : '', it ? it.strip : '', it ? it.tab : ''].map(function (x, k) {
+                  return '<input inputmode="numeric" autocomplete="off" aria-label="' + esc(g + ' ' + UNIT_NAMES[k]) + '" placeholder="' + UNIT_NAMES[k] + '" value="' + esc(x) + '">';
+                }).join('') + '</div>';
+            }).join('') + '</div>';
+        }).join('');
+      Array.prototype.forEach.call(grid.querySelectorAll('.sp'), recalc);
     }
-    if (pre) pre.addEventListener('click', function () {
-      if (!pre._c) return;
-      boxG.innerHTML = groupGudang(pre._c.items).map(blockHtml).join('');
-      Array.prototype.forEach.call(boxG.querySelectorAll('.gblock'), attachBlock);
-      refresh();
+    function recalc(card) {
+      var t = [0, 0, 0];
+      Array.prototype.forEach.call(card.querySelectorAll('.sg'), function (r) {
+        Array.prototype.forEach.call(r.querySelectorAll('input'), function (i, k) { t[k] += parseInt(i.value, 10) || 0; });
+      });
+      card.querySelector('.sptot').textContent = 'Total: ' + unitStr(t);
+    }
+    function outletOk(name) { return byName(d.outlets, name) || (editing && editing.outlet === name) ? name : ''; }
+    combo(form.elements.outlet, function () { return d.outlets.map(function (o) { return { value: o.name, sub: o.address || '' }; }); }, {
+      empty: 'Outlet tidak ditemukan. Tambahkan dulu di menu Outlet.',
+      next: function () { var n = outletOk(form.elements.outlet.value.trim()); if (n) buildGrid(n); }
     });
+    form.elements.outlet.addEventListener('change', function () { var n = outletOk(form.elements.outlet.value.trim()); if (n) buildGrid(n); else { model = null; grid.innerHTML = ''; } });
     form.addEventListener('input', function (e) {
       var t = e.target;
-      if (t.classList.contains('lq')) t.value = t.value.replace(/\D/g, '');
-      if (t.name === 'outlet') syncPrefill();
+      if (t.closest('.sg')) { t.value = t.value.replace(/\D/g, ''); recalc(t.closest('.sp')); }
     });
     form.addEventListener('click', function (e) {
       var t = e.target;
-      if (t.closest('.x')) { t.closest('.line').remove(); refresh(); return; }
-      if (t.closest('.xg')) { t.closest('.gblock').remove(); refresh(); return; }
-      if (t.classList.contains('addp')) {
-        var gl = t.closest('.gblock').querySelector('.glines');
-        gl.insertAdjacentHTML('beforeend', lineHtml(null));
-        var ln = gl.lastElementChild; attachLine(ln); refresh(); ln.scrollIntoView({ block: 'nearest' }); ln.querySelector('.lp').focus();
-      } else if (t.id === 'addg') {
-        boxG.insertAdjacentHTML('beforeend', blockHtml(null));
-        var nb = boxG.lastElementChild; attachBlock(nb); refresh(); nb.scrollIntoView({ block: 'nearest' }); nb.querySelector('.gname').focus();
+      if (t.id === 'setlist') {
+        var n = outletOk(form.elements.outlet.value.trim()); if (!n) return;
+        var keepDate = form.elements.date.value;
+        closeModal();
+        stockListForm(n, function () { var ed = editing; render(); stockForm(ed, n); setTimeout(function () { var dt = document.querySelector('input[name=date]'); if (dt && !ed) dt.value = keepDate; }, 0); });
+      } else if (t.id === 'fromlast') {
+        var lc = lastCheck(model.outlet); if (lc) buildGrid(model.outlet, lc.items);
       }
     });
     form.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
-    refresh(); syncPrefill();
+    if (s.outlet) buildGrid(s.outlet);
   }
 
   /* ------------------------------------------------------------ lembar (modal) */
@@ -2329,7 +2434,13 @@
       }
     }
     else if (act === 'inv-detail') { openInvoiceDetail(el.getAttribute('data-k')); }
-    else if (act === 'st-view') { state.stock.view = el.getAttribute('data-v') === 'minggu' ? 'minggu' : 'cek'; render(); }
+    else if (act === 'st-view') { var sv = el.getAttribute('data-v'); state.stock.view = sv === 'minggu' || sv === 'daftar' ? sv : 'cek'; render(); }
+    else if (act === 'st-list') { stockListForm(el.getAttribute('data-name')); }
+    else if (act === 'st-dl') { exportStock(el.getAttribute('data-f'), latestChecks(), 'Posisi cek terakhir tiap outlet', today()); }
+    else if (act === 'st-wdl') {
+      var wst = el.getAttribute('data-w'), wk2 = stockWeeks(state.stock.data.checks).filter(function (x) { return x.start === wst; })[0];
+      if (wk2) exportStock(el.getAttribute('data-f'), wk2.outlets.map(function (o) { return o.latest; }), 'Minggu ' + fmtDate(wk2.start) + ' - ' + fmtDate(wk2.end), 'Minggu-' + wst);
+    }
     else if (act === 'st-wopen') { var wk = el.getAttribute('data-w'); state.stock.openW[wk] = !state.stock.openW[wk]; render(); }
     else if (act === 'st-edit') { var sc = findCheck(id); if (sc) stockForm(sc); }
     else if (act === 'st-del') {
