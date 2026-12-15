@@ -61,6 +61,18 @@
     font-size: 16px; font-weight: 700; text-align: left; }
   .sechead small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
   .sechead:active { background: var(--soft); }
+  .dhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .dhead small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .dnum { text-align: right; font-size: 13px; color: var(--muted); flex: none; }
+  .dnum span { display: block; }
+  .dnum b { color: var(--text); }
+  .dp { cursor: pointer; }
+  .dbr { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
+  .dline { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 3px 0; }
+  .dline span { color: var(--muted); }
+  .dsel { display: block; margin: 8px 0; font-size: 13px; color: var(--muted); }
+  .dsel select { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+  .dsum { font-size: 14px; } .dsum small { color: var(--muted); }
   .chips { display: flex; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
   .chip { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px; padding: 6px 14px; font-size: 13px; }
   .bd.new { background: #e0f2fe; color: #075985; }
@@ -236,7 +248,8 @@
     { id: 'sales', label: 'Penjualan', icon: '🧾' },
     { id: 'recap', label: 'Rekap', icon: '📊' },
     { id: 'est', label: 'Estimasi', icon: '🔮' },
-    { id: 'stock', label: 'Stok', icon: '🏬' }
+    { id: 'stock', label: 'Stok', icon: '🏬' },
+    { id: 'dist', label: 'Distributor', icon: '🚚' }
   ];
   // Tab Produk dan Outlet ada di navigation bar samping (tombol ☰ di kiri atas), bukan di bilah bawah.
   var MENU = [
@@ -256,7 +269,7 @@
   function newSEst() { return { data: null, at: 0, loading: false, error: '', offline: false, filter: 'open' }; }
   function newStock() { return { data: null, at: 0, loading: false, error: '', offline: false, view: 'cek', openW: {} }; }
   function newEst() { return { data: null, at: 0, loading: false, error: '', offline: false, filter: 'open', sub: 'prod', s: newSEst() }; }
-  var state = { stock: newStock(), est: newEst(), tab: 'sales', month: ym(new Date()), data: null, sig: '', error: null, busy: false,
+  var state = { dist: newDist(), stock: newStock(), est: newEst(), tab: 'sales', month: ym(new Date()), data: null, sig: '', error: null, busy: false,
                 offlineAt: 0, loadedAt: 0, pending: null, onPending: null, openProducts: false, openPrice: false, kind: 'all', dlProducts: null };
   var installEvt = null;
   var seq = 0;          // setiap pemuatan baru membuat balasan pemuatan lama diabaikan
@@ -550,7 +563,7 @@
     renderTop();
     renderNav();
     renderDrawer();
-    $('fab').style.display = state.tab === 'recap' || state.tab === 'price' || !getCfg() ? 'none' : 'flex';
+    $('fab').style.display = state.tab === 'recap' || state.tab === 'price' || state.tab === 'dist' || !getCfg() ? 'none' : 'flex';
     var v = $('view');
     v.className = state.busy && state.data ? 'busy' : '';
     if (!getCfg()) {
@@ -560,6 +573,7 @@
     }
     if (state.tab === 'est') { v.innerHTML = viewEstimate(); return; }
     if (state.tab === 'stock') { v.innerHTML = viewStock(); return; }
+    if (state.tab === 'dist') { v.innerHTML = viewDist(); return; }
     if (!state.data) {
       v.innerHTML = state.error
         ? '<div class="empty">Gagal memuat data.<br>' + esc(state.error) + '<br><br><button class="btn" data-act="retry">Coba lagi</button></div>'
@@ -1373,6 +1387,176 @@
       '<span class="chev">' + (state.openPrice ? '▾' : '▸') + '</span></button>' +
       (state.openPrice ? priceDl() + priceTable() : '') +
       '<h3>Per Outlet (' + d.byOutlet.length + ' outlet)</h3>' + bars(d.byOutlet, 'outlet-detail');
+  }
+
+  /* ------------------------------------------------------------ stok distributor (EPM / MBS), dipakai bersama */
+  var DIST_OLD = 'Fitur Distributor butuh Code.gs terbaru. Tempel Code.gs yang baru lalu Deploy > Manage deployments > pensil > Version: New version.';
+  var DIST_NAMES = ['EPM', 'MBS'];
+  var DIST_KEY = 'rs-dist-';
+  function newDist() { return { sel: 'EPM', info: null, models: {}, loading: false, error: '', offline: false, q: '', branch: '', loc: '', hide: true, limit: 80, open: {} }; }
+  function nfmt(n) { return Number(n || 0).toLocaleString('id-ID'); }
+  function readDistCache(d) {
+    try { var c = JSON.parse(localStorage.getItem(DIST_KEY + d) || 'null'); return c && c.meta && c.data ? c : null; } catch (e) { return null; }
+  }
+  function ensureDist() {
+    var s = state.dist, cfg = getCfg();
+    if (!cfg || s.loading) return Promise.resolve();
+    s.loading = true; s.error = '';
+    if (!s.info) render();
+    return rawCall(cfg, 'loadDistributorInfo', []).then(function (info) {
+      s.info = info; s.offline = false;
+      var d = s.sel, meta = info && info[d];
+      var have = s.models[d];
+      if (!meta || (have && have.meta.at === meta.at && have.meta.file === meta.file)) return;
+      var c = readDistCache(d);
+      if (c && c.meta.at === meta.at && c.meta.file === meta.file) { s.models[d] = { meta: meta, model: JSON.parse(c.data) }; return; }
+      return rawCall(cfg, 'loadDistributor', [d]).then(function (r) {
+        if (!r || !r.data) throw new Error('Data distributor kosong.');
+        s.models[d] = { meta: r.meta || meta, model: JSON.parse(r.data) };
+        try { localStorage.setItem(DIST_KEY + d, JSON.stringify({ meta: r.meta || meta, data: r.data })); } catch (e) { /* abaikan */ }
+      });
+    }).catch(function (err) {
+      if (err.network) {
+        s.offline = true;
+        var d = s.sel, c = readDistCache(d);
+        if (c && !s.models[d]) { s.models[d] = { meta: c.meta, model: JSON.parse(c.data) }; }
+        if (!s.info) { s.info = {}; DIST_NAMES.forEach(function (n) { var cc = readDistCache(n); s.info[n] = cc ? cc.meta : null; }); }
+      } else s.error = /tidak dikenal/i.test(err.message) ? DIST_OLD : err.message;
+    }).then(function () {
+      s.loading = false;
+      if (state.tab === 'dist') render();
+    });
+  }
+  /** Nilai satu produk untuk cabang terpilih (atau jumlah semua cabang): array per ukuran. */
+  function distVals(row, M, bi) {
+    var v = row[5], out = [], m, b;
+    if (bi >= 0) { for (m = 0; m < M; m++) out.push(v[bi * M + m] || 0); return out; }
+    for (m = 0; m < M; m++) out.push(0);
+    for (b = 0; b < v.length / M; b++) for (m = 0; m < M; m++) out[m] += v[b * M + m] || 0;
+    return out;
+  }
+  function distFiltered() {
+    var s = state.dist, cur = s.models[s.sel];
+    if (!cur) return null;
+    var mod = cur.model, M = mod.measures.length, bi = s.branch ? mod.branches.indexOf(s.branch) : -1;
+    var q = s.q.trim().toLowerCase(), list = [], tot = [], m;
+    for (m = 0; m < M; m++) tot.push(0);
+    mod.rows.forEach(function (r, i) {
+      if (s.loc && r[3] !== s.loc) return;
+      if (q && (r[2] + ' ' + r[1] + ' ' + r[0]).toLowerCase().indexOf(q) < 0) return;
+      var v = distVals(r, M, bi);
+      if (s.hide && !v.some(function (x) { return x > 0; })) return;
+      v.forEach(function (x, k) { tot[k] += x; });
+      list.push({ i: i, row: r, v: v });
+    });
+    return { mod: mod, M: M, bi: bi, list: list, tot: tot };
+  }
+  function distListHtml() {
+    var s = state.dist, f = distFiltered();
+    if (!f) return '';
+    var mod = f.mod, shown = f.list.slice(0, s.limit);
+    var h = '<div class="card dsum"><b>' + nfmt(f.list.length) + '</b> produk · ' + mod.measures.map(function (n, k) {
+      return esc(n) + ' <b>' + nfmt(f.tot[k]) + '</b>';
+    }).join(' · ') + '<br><small>' + (s.branch ? esc(s.branch) : 'Total semua cabang') + '</small></div>';
+    if (!f.list.length) return h + '<div class="empty">Tidak ada produk yang cocok.</div>';
+    h += shown.map(function (it) {
+      var r = it.row, open = !!s.open[it.i];
+      var det = '';
+      if (open) {
+        var M = f.M, rows = [];
+        mod.branches.forEach(function (b, bi) {
+          var vv = []; for (var m = 0; m < M; m++) vv.push(r[5][bi * M + m] || 0);
+          if (vv.some(function (x) { return x > 0; })) rows.push({ b: b, v: vv });
+        });
+        rows.sort(function (a, b) { return b.v[0] - a.v[0] || b.v[M - 1] - a.v[M - 1]; });
+        det = '<div class="dbr">' + (r[4] ? '<div class="dline"><span>HNA</span><b>Rp ' + nfmt(r[4]) + '</b></div>' : '') +
+          (rows.length ? rows.map(function (x) {
+            return '<div class="dline"><span>' + esc(x.b) + '</span><b>' + x.v.map(function (n, k) { return esc(mod.measures[k]) + ' ' + nfmt(n); }).join(' · ') + '</b></div>';
+          }).join('') : '<div class="dline"><span>Tidak ada stok di cabang mana pun</span></div>') + '</div>';
+      }
+      return '<div class="card dp" data-act="d-open" data-i="' + it.i + '" role="button" tabindex="0" aria-expanded="' + open + '">' +
+        '<div class="dhead"><div><b>' + esc(r[2]) + '</b><small>' + esc(r[1]) + (r[0] ? ' · ' + esc(r[0]) : '') + (r[3] ? ' · ' + esc(r[3]) : '') + '</small></div>' +
+        '<div class="dnum">' + it.v.map(function (n, k) { return '<span>' + esc(mod.measures[k]) + ' <b>' + nfmt(n) + '</b></span>'; }).join('') + '</div></div>' + det + '</div>';
+    }).join('');
+    if (f.list.length > shown.length) h += '<div style="text-align:center"><button class="btn ghost" data-act="d-more">Tampilkan lebih (' + nfmt(f.list.length - shown.length) + ' lagi)</button></div>';
+    return h;
+  }
+  function viewDist() {
+    var s = state.dist;
+    if (!s.info) {
+      return s.error
+        ? '<div class="empty">Gagal memuat stok distributor.<br>' + esc(s.error) + '<br><br><button class="btn" data-act="d-retry">Coba lagi</button></div>'
+        : '<div class="empty">Memuat stok distributor…</div>';
+    }
+    var h = s.offline ? '<div class="banner">Tidak terhubung. Menampilkan salinan terakhir di HP ini.</div>' : '';
+    if (s.error) h += '<div class="banner bad">' + esc(s.error) + '</div>';
+    h += '<div class="chips" role="group" aria-label="Distributor">' + DIST_NAMES.map(function (d) {
+      var m = s.info[d];
+      return '<button type="button" class="chip" data-act="d-sel" data-d="' + d + '" aria-pressed="' + (s.sel === d) + '">' + d + (m ? ' (' + nfmt(m.products) + ')' : '') + '</button>';
+    }).join('') + '</div>';
+    var meta = s.info[s.sel], cur = s.models[s.sel];
+    h += '<div class="card"><div class="dhead"><div><b>' + s.sel + '</b><small>' + (meta
+      ? 'Data per ' + esc(fmtDate(meta.date || '')) + ' · ' + esc(meta.file) + '<br>Diunggah ' + (meta.by ? esc(meta.by) + ' · ' : '') + esc(new Date(meta.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))
+      : 'Belum ada data. Unggah file stok distributor.') + '</small></div>' +
+      '<div><button class="btn small" data-act="d-upload">⬆️ Unggah file</button></div></div></div>';
+    if (!meta) return h;
+    if (!cur) return h + '<div class="empty">' + (s.loading ? 'Memuat data ' + s.sel + '…' : 'Data belum termuat.<br><br><button class="btn" data-act="d-retry">Muat</button>') + '</div>';
+    var mod = cur.model;
+    h += '<input id="dsearch" type="search" placeholder="Cari nama / kode / grup produk…" autocomplete="off" value="' + esc(s.q) + '">' +
+      '<label class="dsel">Cabang<select id="dbranch"><option value="">Semua cabang (total)</option>' + mod.branches.map(function (b) {
+        return '<option' + (b === s.branch ? ' selected' : '') + '>' + esc(b) + '</option>';
+      }).join('') + '</select></label>';
+    if (mod.locs && mod.locs.length > 1) {
+      h += '<div class="chips" role="group" aria-label="Lokasi gudang">' + [''].concat(mod.locs).map(function (l) {
+        return '<button type="button" class="chip" data-act="d-loc" data-l="' + esc(l) + '" aria-pressed="' + (s.loc === l) + '">' + (l ? esc(l) : 'Semua lokasi') + '</button>';
+      }).join('') + '</div>';
+    }
+    h += '<label class="chk"><input type="checkbox" id="dhide"' + (s.hide ? ' checked' : '') + '> Sembunyikan produk tanpa stok</label>';
+    return h + '<div id="dlist">' + distListHtml() + '</div>';
+  }
+  function chunkText(t, n) { var out = []; for (var i = 0; i < t.length; i += n) out.push(t.slice(i, i + n)); return out; }
+  function distUpload() {
+    if (!needApi(14, 'Stok distributor')) return;
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    inp.onchange = function () {
+      var file = inp.files && inp.files[0];
+      if (!file) return;
+      toast('Membaca ' + file.name + '…');
+      loadScript('xlsxread.js').then(function () { return file.arrayBuffer(); }).then(function (buf) { return window.RSXlsx.read(buf); }).then(function (sheets) {
+        var det = window.RSXlsx.detect(sheets);
+        var names = DIST_NAMES.filter(function (n) { return det[n]; });
+        if (!names.length) throw new Error('Format file tidak dikenali. Gunakan file EPM (pivot KODEPROD/PRODNAME) atau MBS (kolom PART_NO, *_OH, *_GIT).');
+        distConfirm(file.name, det, names);
+      }).catch(function (e) { toast(e.message || 'File tidak bisa dibaca.'); });
+    };
+    inp.click();
+  }
+  function distConfirm(fname, det, names) {
+    var s = state.dist;
+    var body = '<p class="s">File: <b>' + esc(fname) + '</b></p>' + names.map(function (n) {
+      var m = det[n], old = s.info && s.info[n];
+      return '<label class="chk"><input type="checkbox" name="use_' + n + '" checked> <span><b>' + n + '</b> · sheet “' + esc(m.sheet) + '”: ' +
+        nfmt(m.rows.length) + ' produk, ' + m.branches.length + ' cabang' + (old ? '<br><small>Menggantikan data lama (' + esc(old.file) + ')</small>' : '') + '</span></label>';
+    }).join('') + '<label>Tanggal data<input name="date" type="date" value="' + esc(window.RSXlsx.dateFromName(fname) || today()) + '"></label>';
+    openModal('Unggah stok distributor', body, function (f) {
+      var v = fv(f), use = names.filter(function (n) { return f.elements['use_' + n].checked; });
+      if (!use.length) return 'Pilih minimal satu distributor.';
+      if (!v.date) return 'Isi tanggal data.';
+      var cfg = getCfg();
+      if (!cfg) return 'Belum terhubung ke Google Sheets.';
+      return use.reduce(function (p, n) {
+        return p.then(function () {
+          var m = det[n], data = JSON.stringify({ measures: m.measures, branches: m.branches, locs: m.locs, rows: m.rows });
+          var meta = { file: fname, by: owner(), at: new Date().toISOString(), date: v.date, products: m.rows.length, branches: m.branches.length };
+          return rawCall(cfg, 'saveDistributor', [n, meta, chunkText(data, 40000)]).then(function () {
+            s.models[n] = { meta: meta, model: JSON.parse(data) };
+            if (s.info) s.info[n] = meta;
+            try { localStorage.setItem(DIST_KEY + n, JSON.stringify({ meta: meta, data: data })); } catch (e) { /* abaikan */ }
+          });
+        });
+      }, Promise.resolve()).then(function () { s.sel = use[0]; }).catch(function (err) { throw /tidak dikenal/i.test(err.message) ? new Error(DIST_OLD) : err; });
+    }, 'Unggah', function () { s.q = ''; s.branch = ''; s.loc = ''; s.limit = 80; s.open = {}; render(); });
   }
 
   /* ------------------------------------------------------------ cek stok per outlet */
@@ -2387,9 +2571,16 @@
     if (e.key === 'Escape' && state.menu) { state.menu = false; renderTop(); renderDrawer(); }
   });
 
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'dsearch') { state.dist.q = e.target.value; state.dist.limit = 80; $('dlist').innerHTML = distListHtml(); }
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.id === 'dbranch') { state.dist.branch = e.target.value; state.dist.limit = 80; state.dist.open = {}; $('dlist').innerHTML = distListHtml(); }
+    else if (e.target.id === 'dhide') { state.dist.hide = e.target.checked; state.dist.limit = 80; $('dlist').innerHTML = distListHtml(); }
+  });
   document.addEventListener('click', function (e) {
     var tab = e.target.closest('[data-tab]');
-    if (tab) { state.menu = false; state.tab = tab.getAttribute('data-tab'); state.openProducts = false; state.openPrice = false; render(); window.scrollTo(0, 0); if (state.tab === 'est') ensureEstimates(); if (state.tab === 'stock') ensureStock(); return; }
+    if (tab) { state.menu = false; state.tab = tab.getAttribute('data-tab'); state.openProducts = false; state.openPrice = false; render(); window.scrollTo(0, 0); if (state.tab === 'est') ensureEstimates(); if (state.tab === 'stock') ensureStock(); if (state.tab === 'dist') ensureDist(); return; }
     if (e.target.closest('#fab')) {
       if (!state.data) return;
       ({ sales: saleForm, products: productForm, outlets: outletForm, est: state.est.sub === 'sales' ? sestForm : estForm, stock: stockForm }[state.tab] || function () {})();
@@ -2421,7 +2612,7 @@
     else if (act === 'price-xlsx' || act === 'price-pdf') { exportPrice(act === 'price-pdf' ? 'pdf' : 'xlsx'); }
     else if (act === 'toggle-products') { state.openProducts = !state.openProducts; render(); }
     else if (act === 'refresh') {
-      if (state.tab === 'est') refreshEst(true); else if (state.tab === 'stock') loadStock(true); else reload({ silent: !!d, manual: true });
+      if (state.tab === 'est') refreshEst(true); else if (state.tab === 'stock') loadStock(true); else if (state.tab === 'dist') { state.dist.models = {}; ensureDist(); } else reload({ silent: !!d, manual: true });
     }
     else if (act === 'est-xlsx' || act === 'est-pdf') { exportEstimate(act === 'est-pdf' ? 'pdf' : 'xlsx'); }
     else if (act === 'inv-toggle') {
@@ -2451,6 +2642,12 @@
       }, function () { return Promise.resolve(); });
     }
     else if (act === 'st-retry') { loadStock(true); }
+    else if (act === 'd-retry') { state.dist.error = ''; ensureDist(); }
+    else if (act === 'd-sel') { var dd = el.getAttribute('data-d'); if (DIST_NAMES.indexOf(dd) >= 0) { state.dist.sel = dd; state.dist.branch = ''; state.dist.loc = ''; state.dist.q = ''; state.dist.limit = 80; state.dist.open = {}; render(); ensureDist(); } }
+    else if (act === 'd-loc') { state.dist.loc = el.getAttribute('data-l') || ''; state.dist.limit = 80; render(); }
+    else if (act === 'd-open') { var di = el.getAttribute('data-i'); state.dist.open[di] = !state.dist.open[di]; $('dlist').innerHTML = distListHtml(); }
+    else if (act === 'd-more') { state.dist.limit += 80; $('dlist').innerHTML = distListHtml(); }
+    else if (act === 'd-upload') { distUpload(); }
     else if (act === 'est-retry') { refreshEst(true); }
     else if (act === 'kind-filter') { var kk = el.getAttribute('data-k'); state.kind = (kk === 'baru' || kk === 'biasa') ? kk : 'all'; render(); }
     else if (act === 'est-sub') { state.est.sub = el.getAttribute('data-s') === 'sales' ? 'sales' : 'prod'; render(); ensureEstimates(); }
