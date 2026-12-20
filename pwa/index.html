@@ -1502,7 +1502,7 @@
     if (!meta) return h;
     if (!cur) return h + '<div class="empty">' + (s.loading ? 'Memuat data ' + s.sel + '…' : 'Data belum termuat.<br><br><button class="btn" data-act="d-retry">Muat</button>') + '</div>';
     var mod = cur.model;
-    h += '<input id="dsearch" type="search" placeholder="Cari nama / kode / grup produk…" autocomplete="off" value="' + esc(s.q) + '">' +
+    h += distDlCard() + '<input id="dsearch" type="search" placeholder="Cari nama / kode / grup produk…" autocomplete="off" value="' + esc(s.q) + '">' +
       '<label class="dsel">Cabang<select id="dbranch"><option value="">Semua cabang (total)</option>' + mod.branches.map(function (b) {
         return '<option' + (b === s.branch ? ' selected' : '') + '>' + esc(b) + '</option>';
       }).join('') + '</select></label>';
@@ -1513,6 +1513,84 @@
     }
     h += '<label class="chk"><input type="checkbox" id="dhide"' + (s.hide ? ' checked' : '') + '> Sembunyikan produk tanpa stok</label>';
     return h + '<div id="dlist">' + distListHtml() + '</div>';
+  }
+  /* ---- unduh rekap stok distributor (EPM + MBS digabung, produk dipilih) ---- */
+  function fetchDistModel(d) {
+    var s = state.dist, cfg = getCfg(), meta = s.info && s.info[d];
+    if (!meta) return Promise.resolve(null);
+    if (s.models[d]) return Promise.resolve(s.models[d]);
+    var c = readDistCache(d);
+    if (c && c.meta.at === meta.at && c.meta.file === meta.file) { s.models[d] = { meta: meta, model: JSON.parse(c.data) }; return Promise.resolve(s.models[d]); }
+    if (!cfg) return Promise.resolve(null);
+    return rawCall(cfg, 'loadDistributor', [d]).then(function (r) {
+      if (!r || !r.data) return null;
+      s.models[d] = { meta: r.meta || meta, model: JSON.parse(r.data) };
+      try { localStorage.setItem(DIST_KEY + d, JSON.stringify({ meta: r.meta || meta, data: r.data })); } catch (e) { /* abaikan */ }
+      return s.models[d];
+    });
+  }
+  function distAll() { return Promise.all(DIST_NAMES.map(fetchDistModel)); }
+  function distDlCard() {
+    var s = state.dist, n = s.dl ? s.dl.length : 0;
+    return '<div class="card dl"><div class="t">Unduh rekap stok (EPM + MBS)</div>' +
+      '<div class="s">' + (n ? n + ' produk dipilih' : 'Pilih produk dari EPM dan/atau MBS, hasilnya digabung dalam satu file') + ' · total semua cabang + rincian per cabang</div>' +
+      '<div class="row"><button type="button" class="btn ghost" data-act="d-pick">Pilih produk</button>' +
+      (n ? '<button type="button" class="btn" data-act="d-xlsx">Excel (.xlsx)</button><button type="button" class="btn" data-act="d-pdf">PDF</button>' : '') + '</div></div>';
+  }
+  function distPick() {
+    var s = state.dist;
+    toast('Memuat daftar produk…');
+    distAll().then(function (ms) {
+      var items = [];
+      ms.forEach(function (x, k) {
+        if (!x) return;
+        x.model.rows.forEach(function (r) {
+          items.push({ key: DIST_NAMES[k] + '|' + r[1] + '|' + r[3], label: '[' + DIST_NAMES[k] + '] ' + r[2] + ' (' + r[1] + (r[3] ? ' · ' + r[3] : '') + ')' });
+        });
+      });
+      if (!items.length) { toast('Belum ada data distributor. Unggah file dulu.'); return; }
+      var cur = s.dl && s.dl.length ? s.dl : [];
+      var curSet = Object.create(null); cur.forEach(function (k) { curSet[k] = true; });
+      pickProducts('Pilih produk untuk diunduh', items, cur.length ? cur.filter(function (k) { return items.some(function (i) { return i.key === k; }); }) : [], function (keys) {
+        s.dl = keys || items.map(function (i) { return i.key; });
+      });
+    }).catch(function (e) { toast(e.message); });
+  }
+  function buildDistModel() {
+    var s = state.dist, sel = Object.create(null);
+    (s.dl || []).forEach(function (k) { sel[k] = true; });
+    var m = { v: 1, printedAt: new Date().toLocaleString('id-ID'), scope: 'total semua cabang, rincian per cabang di sheet kedua', sources: [], rows: [], detail: [] };
+    DIST_NAMES.forEach(function (d) {
+      var cur = s.models[d];
+      if (!cur) return;
+      var mod = cur.model, M = mod.measures.length, bi = -1, src = { dist: d, date: cur.meta.date || '', file: cur.meta.file || '', ta: 0, tb: 0 }, any = false;
+      mod.rows.forEach(function (r) {
+        if (!sel[d + '|' + r[1] + '|' + r[3]]) return;
+        var v = distVals(r, M, bi), a = v[0] || 0, b = v[1] || 0;
+        any = true;
+        m.rows.push({ dist: d, code: r[1], name: r[2], group: r[0], loc: r[3], a: a, b: b });
+        src.ta += a; src.tb += b;
+        mod.branches.forEach(function (br, i) {
+          var x = r[5][i * M] || 0, y = r[5][i * M + 1] || 0;
+          if ((x > 0 || y > 0) && (bi < 0 || i === bi)) m.detail.push({ dist: d, name: r[2], code: r[1], branch: br, a: x, b: y });
+        });
+      });
+      if (any) m.sources.push(src);
+    });
+    return m;
+  }
+  function distExport(kind) {
+    if (exporting) return Promise.resolve();
+    exporting = true;
+    toast(kind === 'pdf' ? 'Menyiapkan PDF…' : 'Menyiapkan Excel…');
+    var name = 'Stok-Distributor-' + today() + (kind === 'pdf' ? '.pdf' : '.xlsx');
+    return distAll().then(function () {
+      var m = buildDistModel();
+      if (!m.rows.length) throw new Error('Produk terpilih tidak ada di data distributor saat ini.');
+      return loadExport(kind).then(function () { return kind === 'pdf' ? window.RSExport.pdfDist(m) : window.RSExport.xlsxDist(m); });
+    }).then(function (blob) { saveBlob(blob, name); toast('File diunduh: ' + name); })
+      .catch(function (err) { toast('Gagal membuat file: ' + err.message); })
+      .then(function () { exporting = false; });
   }
   function chunkText(t, n) { var out = []; for (var i = 0; i < t.length; i += n) out.push(t.slice(i, i + n)); return out; }
   function distUpload() {
@@ -2648,6 +2726,8 @@
     else if (act === 'd-open') { var di = el.getAttribute('data-i'); state.dist.open[di] = !state.dist.open[di]; $('dlist').innerHTML = distListHtml(); }
     else if (act === 'd-more') { state.dist.limit += 80; $('dlist').innerHTML = distListHtml(); }
     else if (act === 'd-upload') { distUpload(); }
+    else if (act === 'd-pick') { distPick(); }
+    else if (act === 'd-xlsx' || act === 'd-pdf') { distExport(act === 'd-pdf' ? 'pdf' : 'xlsx'); }
     else if (act === 'est-retry') { refreshEst(true); }
     else if (act === 'kind-filter') { var kk = el.getAttribute('data-k'); state.kind = (kk === 'baru' || kk === 'biasa') ? kk : 'all'; render(); }
     else if (act === 'est-sub') { state.est.sub = el.getAttribute('data-s') === 'sales' ? 'sales' : 'prod'; render(); ensureEstimates(); }

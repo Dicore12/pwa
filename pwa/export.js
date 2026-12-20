@@ -586,6 +586,86 @@
   }
 
 
+  /* ------------------------------------------------------------------ REKAP STOK DISTRIBUTOR (EPM + MBS digabung) */
+  var DIST_NOTE = 'Kolom Stok = Baik (EPM) / On Hand (MBS). Kolom Lain = BDP (EPM) / GIT (MBS).';
+  function distMeta(m) {
+    return m.sources.map(function (x) { return x.dist + ': data per ' + x.date + ' (' + x.file + ')'; }).join('   |   ') + '   |   Dibuat: ' + m.printedAt;
+  }
+  function xlsxDist(m) {
+    if (!m || m.v !== 1) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    var rows = [], r = 6;
+    rows[0] = [cs('A1', 'Rekap Stok Distributor (EPM + MBS)', S.title)];
+    rows[1] = [cs('A2', distMeta(m), S.muted)];
+    rows[2] = [cs('A3', DIST_NOTE + ' Cabang: ' + m.scope, S.muted)];
+    rows[4] = ['No', 'Distributor', 'Kode', 'Produk', 'Grup', 'Lokasi', 'Stok', 'Lain']
+      .map(function (h, i) { return cs(colName(i) + '5', h, S.head); });
+    m.rows.forEach(function (x, i) {
+      var n = String(r);
+      rows[r - 1] = [cn('A' + n, i + 1, S.int), cs('B' + n, x.dist, S.text), cs('C' + n, x.code, S.text), cs('D' + n, x.name, S.text),
+        cs('E' + n, x.group, S.text), cs('F' + n, x.loc, S.text), cn('G' + n, x.a, S.int), cn('H' + n, x.b, S.int)];
+      r++;
+    });
+    var last = r - 1;
+    m.sources.forEach(function (x) {
+      var n = String(r);
+      rows[r - 1] = [cb('A' + n, S.totBlank), cs('B' + n, 'Total ' + x.dist, S.totLabel), cb('C' + n, S.totBlank), cb('D' + n, S.totBlank), cb('E' + n, S.totBlank), cb('F' + n, S.totBlank),
+        cf('G' + n, 'SUMIF(B6:B' + last + ',"' + x.dist + '",G6:G' + last + ')', x.ta, S.totInt),
+        cf('H' + n, 'SUMIF(B6:B' + last + ',"' + x.dist + '",H6:H' + last + ')', x.tb, S.totInt)];
+      r++;
+    });
+    var d = [], q = 5;
+    d[0] = [cs('A1', 'Rincian per Cabang', S.title)];
+    d[1] = [cs('A2', 'Hanya cabang yang ada stoknya. ' + DIST_NOTE, S.muted)];
+    d[3] = ['Distributor', 'Produk', 'Kode', 'Cabang', 'Stok', 'Lain'].map(function (h, i) { return cs(colName(i) + '4', h, S.head); });
+    m.detail.forEach(function (x) {
+      var n = String(q);
+      d[q - 1] = [cs('A' + n, x.dist, S.text), cs('B' + n, x.name, S.text), cs('C' + n, x.code, S.text), cs('D' + n, x.branch, S.text), cn('E' + n, x.a, S.int), cn('F' + n, x.b, S.int)];
+      q++;
+    });
+    return book([{ name: 'Rekap Stok', xml: sheetXml(rows, [6, 13, 14, 40, 24, 10, 14, 14], 5) },
+                 { name: 'Per Cabang', xml: sheetXml(d, [13, 40, 14, 22, 14, 14], 4) }]);
+  }
+  function pdfDist(m) {
+    if (!m || m.v !== 1) throw new Error('Berkas aplikasi belum diperbarui. Tutup aplikasi lalu buka lagi, kemudian coba unduh.');
+    var jsPDF = global.jspdf && global.jspdf.jsPDF;
+    if (!jsPDF) throw new Error('Pustaka PDF belum termuat.');
+    var doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    if (typeof doc.autoTable !== 'function') throw new Error('Pustaka tabel PDF belum termuat.');
+    var W = doc.internal.pageSize.getWidth(), M = 14, H = doc.internal.pageSize.getHeight();
+    doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
+    doc.text('Rekap Stok Distributor (EPM + MBS)', M, 16);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(100);
+    doc.text(doc.splitTextToSize(distMeta(m), W - 2 * M), M, 22);
+    doc.text(doc.splitTextToSize(DIST_NOTE + ' Cabang: ' + m.scope, W - 2 * M), M, 27);
+    var styles = { font: 'helvetica', fontSize: 9, cellPadding: 1.8, lineColor: [191, 199, 213], lineWidth: 0.2, textColor: 20 };
+    var headStyles = { fillColor: [26, 115, 232], textColor: 255, fontStyle: 'bold', halign: 'center', valign: 'middle' };
+    var body = m.rows.map(function (x, i) { return [String(i + 1), x.dist, x.code, x.name + (x.loc ? ' (' + x.loc + ')' : ''), fmt(x.a), fmt(x.b)]; });
+    m.sources.forEach(function (x) { body.push([{ content: 'Total ' + x.dist, colSpan: 4, styles: { fontStyle: 'bold', fillColor: [232, 240, 254] } }, { content: fmt(x.ta), styles: { fontStyle: 'bold', halign: 'right', fillColor: [232, 240, 254] } }, { content: fmt(x.tb), styles: { fontStyle: 'bold', halign: 'right', fillColor: [232, 240, 254] } }]); });
+    doc.autoTable({
+      startY: 34, theme: 'grid', margin: { left: M, right: M, bottom: 14 }, styles: styles, headStyles: headStyles,
+      head: [['No', 'Distributor', 'Kode', 'Produk', 'Stok', 'Lain']], body: body,
+      columnStyles: { 0: { halign: 'center', cellWidth: 12 }, 1: { cellWidth: 24 }, 2: { cellWidth: 28 }, 4: { halign: 'right', cellWidth: 26 }, 5: { halign: 'right', cellWidth: 26 } }
+    });
+    if (m.detail.length) {
+      doc.addPage();
+      doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+      doc.text('Rincian per Cabang', M, 16);
+      doc.autoTable({
+        startY: 21, theme: 'grid', margin: { left: M, right: M, bottom: 14 }, styles: styles, headStyles: headStyles,
+        head: [['Distributor', 'Produk', 'Cabang', 'Stok', 'Lain']],
+        body: m.detail.map(function (x) { return [x.dist, x.name, x.branch, fmt(x.a), fmt(x.b)]; }),
+        columnStyles: { 0: { cellWidth: 24 }, 3: { halign: 'right', cellWidth: 26 }, 4: { halign: 'right', cellWidth: 26 } }
+      });
+    }
+    var pages = doc.getNumberOfPages();
+    for (var i = 1; i <= pages; i++) {
+      doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(130);
+      doc.text('Rekap Sales - Stok Distributor', M, H - 7);
+      doc.text('Halaman ' + i + ' dari ' + pages, W - M, H - 7, { align: 'right' });
+    }
+    return doc.output('blob');
+  }
+
   /* ------------------------------------------------------------------ CEK STOK (tata letak seperti form stok outlet) */
   var UNITS = ['Box/Fls', 'Strip', 'Tab'];
   var GFILL = [S.hGreen, S.hCyan];
@@ -703,5 +783,5 @@
     return doc.output('blob');
   }
 
-  global.RSExport = { xlsx: xlsx, pdf: pdf, xlsxEst: xlsxEst, pdfEst: pdfEst, xlsxSEst: xlsxSEst, pdfSEst: pdfSEst, xlsxPrice: xlsxPrice, pdfPrice: pdfPrice, xlsxStock: xlsxStock, pdfStock: pdfStock };
+  global.RSExport = { xlsx: xlsx, pdf: pdf, xlsxEst: xlsxEst, pdfEst: pdfEst, xlsxSEst: xlsxSEst, pdfSEst: pdfSEst, xlsxPrice: xlsxPrice, pdfPrice: pdfPrice, xlsxStock: xlsxStock, pdfStock: pdfStock, xlsxDist: xlsxDist, pdfDist: pdfDist };
 })(window);
