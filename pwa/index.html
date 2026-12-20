@@ -1533,8 +1533,9 @@
   function distDlCard() {
     var s = state.dist, n = s.dl ? s.dl.length : 0;
     return '<div class="card dl"><div class="t">Unduh rekap stok (EPM + MBS)</div>' +
-      '<div class="s">' + (n ? n + ' produk dipilih' : 'Pilih produk dari EPM dan/atau MBS, hasilnya digabung dalam satu file') + ' · total semua cabang + rincian per cabang</div>' +
+      '<div class="s">' + (n ? n + ' produk dipilih' : 'Pilih produk dari EPM dan/atau MBS, hasilnya digabung dalam satu file') + ' · ' + (s.dlBr ? s.dlBr.length + ' cabang dipilih' : 'semua cabang') + '</div>' +
       '<div class="row"><button type="button" class="btn ghost" data-act="d-pick">Pilih produk</button>' +
+      '<button type="button" class="btn ghost" data-act="d-pickbr">Pilih cabang</button>' +
       (n ? '<button type="button" class="btn" data-act="d-xlsx">Excel (.xlsx)</button><button type="button" class="btn" data-act="d-pdf">PDF</button>' : '') + '</div></div>';
   }
   function distPick() {
@@ -1556,24 +1557,41 @@
       });
     }).catch(function (e) { toast(e.message); });
   }
+  function distPickBranch() {
+    var s = state.dist;
+    toast('Memuat daftar cabang…');
+    distAll().then(function (ms) {
+      var items = [];
+      ms.forEach(function (x, k) {
+        if (x) x.model.branches.forEach(function (b) { items.push({ key: DIST_NAMES[k] + '|' + b, label: '[' + DIST_NAMES[k] + '] ' + b }); });
+      });
+      if (!items.length) { toast('Belum ada data distributor. Unggah file dulu.'); return; }
+      pickProducts('Pilih cabang untuk diunduh', items, s.dlBr || null, function (keys) { s.dlBr = keys; });
+    }).catch(function (e) { toast(e.message); });
+  }
   function buildDistModel() {
-    var s = state.dist, sel = Object.create(null);
+    var s = state.dist, sel = Object.create(null), brSel = null;
     (s.dl || []).forEach(function (k) { sel[k] = true; });
-    var m = { v: 1, printedAt: new Date().toLocaleString('id-ID'), scope: 'total semua cabang, rincian per cabang di sheet kedua', sources: [], rows: [], detail: [] };
+    if (s.dlBr) { brSel = Object.create(null); s.dlBr.forEach(function (k) { brSel[k] = true; }); }
+    var m = { v: 1, printedAt: new Date().toLocaleString('id-ID'), scope: (s.dlBr ? s.dlBr.length + ' cabang terpilih' : 'semua cabang') + ', rincian per cabang di sheet kedua', sources: [], rows: [], detail: [] };
     DIST_NAMES.forEach(function (d) {
       var cur = s.models[d];
       if (!cur) return;
-      var mod = cur.model, M = mod.measures.length, bi = -1, src = { dist: d, date: cur.meta.date || '', file: cur.meta.file || '', ta: 0, tb: 0 }, any = false;
+      var mod = cur.model, M = mod.measures.length, src = { dist: d, date: cur.meta.date || '', file: cur.meta.file || '', ta: 0, tb: 0 }, any = false;
+      var use = [];
+      mod.branches.forEach(function (br, i) { if (!brSel || brSel[d + '|' + br]) use.push(i); });
+      if (!use.length) return;
       mod.rows.forEach(function (r) {
         if (!sel[d + '|' + r[1] + '|' + r[3]]) return;
-        var v = distVals(r, M, bi), a = v[0] || 0, b = v[1] || 0;
+        var a = 0, b = 0;
+        use.forEach(function (i) {
+          var x = r[5][i * M] || 0, y = r[5][i * M + 1] || 0;
+          a += x; b += y;
+          if (x > 0 || y > 0) m.detail.push({ dist: d, name: r[2], code: r[1], branch: mod.branches[i], a: x, b: y });
+        });
         any = true;
         m.rows.push({ dist: d, code: r[1], name: r[2], group: r[0], loc: r[3], a: a, b: b });
         src.ta += a; src.tb += b;
-        mod.branches.forEach(function (br, i) {
-          var x = r[5][i * M] || 0, y = r[5][i * M + 1] || 0;
-          if ((x > 0 || y > 0) && (bi < 0 || i === bi)) m.detail.push({ dist: d, name: r[2], code: r[1], branch: br, a: x, b: y });
-        });
       });
       if (any) m.sources.push(src);
     });
@@ -2727,6 +2745,7 @@
     else if (act === 'd-more') { state.dist.limit += 80; $('dlist').innerHTML = distListHtml(); }
     else if (act === 'd-upload') { distUpload(); }
     else if (act === 'd-pick') { distPick(); }
+    else if (act === 'd-pickbr') { distPickBranch(); }
     else if (act === 'd-xlsx' || act === 'd-pdf') { distExport(act === 'd-pdf' ? 'pdf' : 'xlsx'); }
     else if (act === 'est-retry') { refreshEst(true); }
     else if (act === 'kind-filter') { var kk = el.getAttribute('data-k'); state.kind = (kk === 'baru' || kk === 'biasa') ? kk : 'all'; render(); }
